@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The Radio page can [refresh memory separately](docs/br-settings.md#status) and skips overlapping or hidden-tab status polls.
+
 ### Added
 
 - Optional [Dongle-M PSRAM build](docs/dongle-m-memory.md) for networks with many Thread devices. It keeps the original 65 message buffers.

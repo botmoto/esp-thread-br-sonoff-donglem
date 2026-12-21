@@ -28,6 +28,7 @@
 #include "esp_br_web.h"
 #include "esp_check.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -50,6 +51,7 @@
 #include "openthread/ip6.h"
 #include "openthread/link.h"
 #include "openthread/logging.h"
+#include "openthread/message.h"
 #include "openthread/nat64.h"
 #include "openthread/platform/radio.h"
 #include "openthread/srp_server.h"
@@ -1935,6 +1937,45 @@ static esp_err_t settings_reset_handler_impl(httpd_req_t *req)
     return send_json(req, "200 OK", envelope(OT_ERROR_NONE, result, "Settings: Reset"));
 }
 
+// Keep this usable when there is too little contiguous heap for a full status
+// snapshot. Only format integers into local buffers. Never send while locked.
+static esp_err_t memory_get_handler(httpd_req_t *req)
+{
+    multi_heap_info_t internal, psram;
+    heap_caps_get_info(&internal, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    heap_caps_get_info(&psram, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    char buffers[80] = "null";
+    otInstance *ins = esp_openthread_get_instance();
+    if (ins && esp_openthread_lock_acquire(pdMS_TO_TICKS(50))) {
+        otBufferInfo info;
+        otMessageGetBufferInfo(ins, &info);
+        esp_openthread_lock_release();
+        if (info.mTotalBuffers != UINT16_MAX && info.mFreeBuffers != UINT16_MAX) {
+            snprintf(buffers, sizeof(buffers), "{\"total\":%u,\"free\":%u,\"max_used\":%u}",
+                     (unsigned)info.mTotalBuffers, (unsigned)info.mFreeBuffers, (unsigned)info.mMaxUsedBuffers);
+        }
+    }
+
+    char body[384];
+    int length = snprintf(body, sizeof(body),
+                          "{\"error\":0,\"result\":{"
+                          "\"internal\":{\"free\":%u,\"largest\":%u,\"minimum\":%u},"
+                          "\"psram\":{\"size\":%u,\"free\":%u,\"largest\":%u,\"minimum\":%u},"
+                          "\"buffers\":%s},\"message\":\"Memory: Success\"}",
+                          (unsigned)internal.total_free_bytes, (unsigned)internal.largest_free_block,
+                          (unsigned)internal.minimum_free_bytes,
+                          (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                          (unsigned)psram.total_free_bytes,
+                          (unsigned)psram.largest_free_block, (unsigned)psram.minimum_free_bytes, buffers);
+    if (length < 0 || (size_t)length >= sizeof(body)) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Memory report too large");
+    }
+    httpd_resp_set_type(req, JSON_CONTENT_TYPE);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, body, length);
+}
+
 static esp_err_t status_get_handler(httpd_req_t *req)
 {
     otInstance *ins = esp_openthread_get_instance();
@@ -2720,6 +2761,7 @@ static const httpd_uri_t s_uri_handlers[] = {
     {.uri = "/br/dataset", .method = HTTP_GET, .handler = dataset_get_handler},
     {.uri = "/br/dataset", .method = HTTP_POST, .handler = state_change_handler},
     {.uri = "/br/status", .method = HTTP_GET, .handler = status_get_handler},
+    {.uri = "/br/memory", .method = HTTP_GET, .handler = memory_get_handler},
     {.uri = "/br/netif", .method = HTTP_GET, .handler = netif_get_handler},
     {.uri = "/br/status/counters/reset", .method = HTTP_POST, .handler = state_change_handler},
     {.uri = "/br/backup", .method = HTTP_GET, .handler = backup_get_handler},

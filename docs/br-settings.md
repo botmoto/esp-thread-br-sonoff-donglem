@@ -104,6 +104,24 @@ commands even when the Thread instance is not running.
 
 ## Status
 
+### `GET /br/memory`
+
+Read internal RAM and PSRAM independently of the full network tables. Use
+**Refresh memory only** on the Radio page for a single sample. The page also
+samples on opening and manual refresh. Auto refresh skips memory, avoids
+overlapping status requests and pauses in hidden tabs.
+
+| Result | Meaning |
+| --- | --- |
+| `internal`, `psram` | `free`, `largest` contiguous block and `minimum` free in bytes. The minimum sums per-region low-water marks. |
+| `psram.size` | Bytes registered with the heap allocator. Zero means PSRAM is inactive. |
+| `buffers` | Thread message buffers free, total and peak used since startup or counter reset. If the stack is busy or unavailable, this field is `null`. |
+
+This endpoint formats a fixed-size response without constructing a cJSON tree.
+The web server and network stack still need working memory. A full
+`/br/status` request can fail even when this smaller response succeeds.
+The existing `node.free_heap` and `node.min_free_heap` remain combined values.
+
 ### `GET /br/status`
 
 Read-only snapshot with `node`, `radio` (channel, TX power, CCA threshold and failure

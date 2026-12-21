@@ -32,6 +32,19 @@
         <div class="card"><div class="card-header">TREL</div><div id="trel"></div></div>
     </div>
 
+    <div class="card section">
+        <div class="card-header flex-between">
+            <span>Memory</span>
+            <button type="button" id="refreshMemory" class="btn btn-secondary btn-sm" onclick="loadMemory()">Refresh memory only</button>
+        </div>
+        <div class="grid grid-3">
+            <div><strong>Internal RAM</strong><div id="internalHeap"></div></div>
+            <div><strong>PSRAM</strong><div id="externalHeap"></div></div>
+            <div><strong>Thread message buffers</strong><div id="messageBuffers"></div></div>
+        </div>
+        <div class="text-muted" id="memoryTime" role="status"></div>
+    </div>
+
     <div class="card section"><div class="card-header">Neighbors</div><div class="table-wrap" id="neighbors"></div></div>
     <div class="card section"><div class="card-header">Routers</div><div class="table-wrap" id="routers"></div></div>
     <div class="card section"><div class="card-header">Children</div><div class="table-wrap" id="children"></div></div>
@@ -104,7 +117,7 @@ function render(r) {
     document.getElementById('node').innerHTML = rows(r.node, [
         ['role', 'Role'], ['rloc16', 'RLOC16', hex16], ['ext_address', 'Extended address'],
         ['partition_id', 'Partition ID'], ['leader_router_id', 'Leader router ID'],
-        ['local_leader_weight', 'Local leader weight'], ['free_heap', 'Free heap'], ['min_free_heap', 'Min. free heap']]);
+        ['local_leader_weight', 'Local leader weight'], ['free_heap', 'Combined free heap'], ['min_free_heap', 'Combined minimum']]);
     document.getElementById('radio').innerHTML = rows(r.radio, [
         ['channel', 'Channel'], ['tx_power', 'TX power', dbm], ['cca_threshold', 'CCA threshold', dbm],
         ['cca_failure_rate_percent', 'CCA failure rate', pct], ['receive_sensitivity', 'RX sensitivity', dbm],
@@ -188,17 +201,46 @@ function loadNetworkInterfaces() {
     }).catch(function() { showToast('Connection error', 'error'); });
 }
 
+function loadMemory() {
+    var button = document.getElementById('refreshMemory');
+    if (button.disabled) return;
+    button.disabled = true;
+    var note = document.getElementById('memoryTime');
+    var fields = [['free', 'Free'], ['largest', 'Largest block'], ['minimum', 'Minimum free']];
+    apiGet('/br/memory').then(function(data) {
+        if (data.error !== 0 || !data.result) throw new Error('Memory unavailable');
+        var m = data.result;
+        document.getElementById('internalHeap').innerHTML = rows(m.internal, fields);
+        document.getElementById('externalHeap').innerHTML = m.psram.size ? rows(m.psram, fields) : 'Not active';
+        document.getElementById('messageBuffers').innerHTML = m.buffers
+            ? rows(m.buffers, [['free', 'Free'], ['total', 'Total'], ['max_used', 'Peak used']])
+            : 'Unavailable';
+        note.textContent = 'RAM in bytes. Last sample at ' + new Date().toLocaleTimeString();
+    }).catch(function() {
+        note.textContent = 'Could not refresh memory. Any readings shown are from the previous sample.';
+    }).finally(function() { button.disabled = false; });
+}
+
+var statusPending = false;
 function load(refreshInterfaces) {
+    if (refreshInterfaces) {
+        loadMemory();
+        loadNetworkInterfaces();
+    }
+    if (statusPending) return;
+    statusPending = true;
     apiGet('/br/status').then(function(data) {
         if (data.error !== 0 || !data.result) { showToast(data.message || 'Failed to load status', 'error'); return; }
         render(data.result);
-    }).catch(function() { showToast('Connection error', 'error'); });
-    if (refreshInterfaces) loadNetworkInterfaces();
+    }).catch(function() { showToast('Could not load full status. Try refreshing memory only.', 'error'); })
+      .finally(function() { statusPending = false; });
 }
 
 function toggleAuto() {
     if (timer) { clearInterval(timer); timer = null; }
-    if (document.getElementById('auto').checked) timer = setInterval(load, 5000);
+    if (document.getElementById('auto').checked) timer = setInterval(function() {
+        if (!document.hidden) load();
+    }, 5000);
 }
 
 function resetCounters() {
@@ -206,8 +248,7 @@ function resetCounters() {
         .catch(function() { showToast('Connection error', 'error'); });
 }
 
-load();
-loadNetworkInterfaces();
+load(true);
 </script>
 </body>
 </html>
