@@ -1,0 +1,8 @@
+# v5.5.7 introduced a choice for fresh networks. Never use a sample key.
+# The board still restores a saved active dataset first.
+CONFIG_OPENTHREAD_AUTO_START_DATASET_RANDOM=y
+
+# Retain the previous memory budget while comparing stack versions.
+CONFIG_OPENTHREAD_MLE_MAX_CHILDREN=10
+CONFIG_OPENTHREAD_SPINEL_RX_FRAME_BUFFER_SIZE=2048
+CONFIG_OPENTHREAD_SPINEL_UART_DRIVER_BUFFER_SIZE=1024

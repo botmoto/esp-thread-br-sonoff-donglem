@@ -1,0 +1,31 @@
+{
+  "idf_tag": "v5.5.7",
+  "idf": "90072eb93770b5edeea9fe97456a240fc71645fd",
+  "openthread": "cbb66cc04bd31a7f5472cae748a2714cd4e594e8",
+  "components": {
+    "espressif/esp-serial-flasher": {
+      "version": "1.11.0",
+      "sha256": "6f5d6859ce5b4a2d1a9eb42fa50aa1101096cb775cfea54440aab209bcb17c53"
+    },
+    "espressif/esp_ot_cli_extension": {
+      "version": "2.0.3",
+      "sha256": "1f2cc33cca0d2c50d5f5af13b65c1a6c07453258317f034f1a20e84a2f2dbcc7"
+    },
+    "espressif/esp_rcp_update": {
+      "version": "1.7.0",
+      "sha256": "3d7909fa339ae9de898ae193945a5766ccb7c493f4f949eb2a7508995d76be7a"
+    },
+    "espressif/iperf": {
+      "version": "1.0.5",
+      "sha256": "8ab2b2e46493869edb7d66436f8162310ea8f1e4e50c1d44673815ff530e7ea8"
+    },
+    "espressif/iperf-cmd": {
+      "version": "1.0.5",
+      "sha256": "2e4a0fd4f10e97ea5585352a7ef1c9e39804f06783a00529a799fec32911c7c1"
+    },
+    "espressif/mdns": {
+      "version": "1.16.1",
+      "sha256": "29c9a54a0ac5bc47ef6bc6fad0e25562e93e4daba858a9742b7a8e3c3077503f"
+    }
+  }
+}

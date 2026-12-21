@@ -22,6 +22,8 @@ def main() -> int:
     parser.add_argument("--build-dir", required=True, type=Path,
                         help="new candidate build directory (must not contain an effective sdkconfig)")
     parser.add_argument("--project-ver", help="optional official PROJECT_VER override")
+    parser.add_argument("--next", action="store_true",
+                        help="use the isolated pinned Dongle-M development stack")
     parser.add_argument("--psram", action="store_true",
                         help="use onboard PSRAM on the ESP32-D0WDR2-V3 Dongle-M")
     parser.add_argument("--thread-buffers", type=int, choices=(65, 128), default=65,
@@ -33,6 +35,16 @@ def main() -> int:
         parser.error("the larger Thread buffer pool requires --psram")
 
     build_dir = args.build_dir.resolve()
+    if args.next:
+        import dongle_m_next
+        if not os.environ.get("IDF_PATH") or args.fault_injection:
+            parser.error("--next requires an active ESP-IDF and excludes fault injection")
+        if build_dir.exists() and any(build_dir.iterdir()):
+            parser.error("--next requires an empty build directory")
+        try:
+            dongle_m_next.check_sdk(Path(os.environ["IDF_PATH"]))
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            parser.error(str(exc))
     effective_sdkconfig = build_dir / "sdkconfig.dongle_m"
     if effective_sdkconfig.exists():
         parser.error(
@@ -42,7 +54,9 @@ def main() -> int:
     build_dir.mkdir(parents=True, exist_ok=True)
 
     idf_py = shutil.which("idf.py")
-    if idf_py:
+    if args.next:
+        command = [sys.executable, str(Path(os.environ["IDF_PATH"]) / "tools/idf.py")]
+    elif idf_py:
         command = [idf_py]
     else:
         idf_path = os.environ.get("IDF_PATH")
@@ -57,6 +71,8 @@ def main() -> int:
             override = build_dir / "sdkconfig.thread-buffers"
             override.write_text(f"CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS={args.thread_buffers}\n", encoding="utf-8")
             defaults.append(override)
+    if args.next:
+        defaults.append(PROJECT / "sdkconfig.defaults.sonoff_dongle_m.next")
     if args.fault_injection:
         defaults.append(FAULT_DEFAULTS)
     command.extend([
@@ -75,6 +91,8 @@ def main() -> int:
     if args.fault_injection:
         validator_command.append("--fault-injection")
     subprocess.run(validator_command, check=True)
+    if args.next:
+        dongle_m_next.verify(build_dir, PROJECT)
     return 0
 
 
