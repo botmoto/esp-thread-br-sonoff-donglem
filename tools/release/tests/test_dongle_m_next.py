@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,24 @@ import dongle_m_next as stack
 
 
 class NextBuildTests(unittest.TestCase):
+    def test_constraints_follow_component_pins(self):
+        components = {"vendor/first": {"version": "1.0.1"}, "vendor/second": {"version": "2.0.0"}}
+        with patch.dict(stack.PINS, components=components):
+            self.assertEqual(stack.component_constraints(), "vendor/first==1.0.1;vendor/second==2.0.0")
+
+    def test_compiler_must_match_the_sdk(self):
+        tools = [{"name": "xtensa-esp-elf", "versions": [
+            {"status": "supported", "name": "old"}, {"status": "recommended", "name": "selected"}]}]
+        with tempfile.TemporaryDirectory() as path, patch("subprocess.check_output") as command:
+            sdk = Path(path)
+            (sdk / "tools").mkdir()
+            (sdk / "tools/tools.json").write_text(json.dumps({"tools": tools}))
+            command.return_value = "xtensa-esp-elf-gcc (crosstool-NG selected) 14.4.0\n"
+            self.assertEqual(stack.check_compiler(sdk, "gcc"), "selected")
+            command.return_value = "xtensa-esp-elf-gcc (crosstool-NG old) 14.4.0\n"
+            with self.assertRaisesRegex(ValueError, "Xtensa compiler"):
+                stack.check_compiler(sdk, "gcc")
+
     def test_prepare_never_overwrites_an_sdk(self):
         with tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as command:
             with self.assertRaises(FileExistsError):

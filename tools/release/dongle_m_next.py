@@ -60,6 +60,12 @@ def check_sdk(root):
     print(f"Verified {PINS['idf_tag']} and OpenThread {PINS['openthread'][:12]}")
 
 
+def component_constraints():
+    # Scope the exact versions to this idf.py process. The stable manifests
+    # keep their own ranges and the lock check below still verifies hashes.
+    return ";".join(f"{name}=={pin['version']}" for name, pin in PINS["components"].items())
+
+
 def check_components(lock):
     import yaml  # installed with the ESP-IDF environment
     deps = yaml.safe_load(lock.read_text(encoding="utf-8"))["dependencies"]
@@ -76,7 +82,22 @@ def check_image(data):
         raise ValueError("application does not identify the selected IDF and OpenThread commits")
 
 
+def check_compiler(sdk, compiler):
+    tools = json.loads((sdk / "tools/tools.json").read_text(encoding="utf-8"))["tools"]
+    recommended = [v["name"] for tool in tools if tool["name"] == "xtensa-esp-elf"
+                   for v in tool["versions"] if v["status"] == "recommended"]
+    banner = subprocess.check_output([compiler, "--version"], text=True).splitlines()[0]
+    if len(recommended) != 1 or f"(crosstool-NG {recommended[0]})" not in banner:
+        raise ValueError("use the Xtensa compiler installed by the pinned ESP-IDF")
+    return recommended[0]
+
+
 def verify(build_dir, project, radio="bundled"):
+    description = json.loads((build_dir / "project_description.json").read_text(encoding="utf-8"))
+    sdk = Path(os.environ["IDF_PATH"]).resolve()
+    if Path(description["idf_path"]).resolve() != sdk or description["target"] != "esp32":
+        raise ValueError("the configured SDK or target differs from the selected Dongle-M build")
+    compiler = check_compiler(sdk, description["c_compiler"])
     check_components(project / "dependencies.lock")
     config_path = build_dir / "config/sdkconfig.json"
     check_production(config_path)
@@ -86,14 +107,18 @@ def verify(build_dir, project, radio="bundled"):
             raise ValueError(f"expected CONFIG_{symbol}={expected}")
     image = (build_dir / "esp_ot_br.bin").read_bytes()
     check_image(image)
+    record = {**PINS, "radio": radio, "app_sha256": hashlib.sha256(image).hexdigest(),
+              "host_version": description["project_version"], "xtensa": compiler,
+              "nd6_queue": settings["LWIP_IPV6_MEMP_NUM_ND6_QUEUE"],
+              "board": "sonoff-dongle-m", "psram": settings.get("SPIRAM", False),
+              "thread_buffers": settings["OPENTHREAD_NUM_MESSAGE_BUFFERS"]}
     if radio != "bundled":
         from dongle_m_radio import read_radio
         profile, _, gbl = read_radio(radio)
         if image.count(gbl) != 1 or profile["sha256"].encode() not in image:
             raise ValueError("compiled application does not contain the chosen private radio")
-    record = {**PINS, "radio": radio, "app_sha256": hashlib.sha256(image).hexdigest(),
-              "board": "sonoff-dongle-m", "psram": settings.get("SPIRAM", False),
-              "thread_buffers": settings["OPENTHREAD_NUM_MESSAGE_BUFFERS"]}
+        record["radio_sha256"] = profile["sha256"]
+        record["radio_target"] = profile["spinel"]
     (build_dir / "dongle-m-build.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print("Verified Dongle-M application, settings and component lock.")
 

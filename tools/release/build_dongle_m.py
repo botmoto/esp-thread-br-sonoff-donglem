@@ -93,7 +93,10 @@ def main() -> int:
     if args.project_ver:
         command.extend(["-D", f"PROJECT_VER={args.project_ver}"])
     command.append("build")
-    subprocess.run(command, cwd=PROJECT, check=True, env=os.environ.copy())
+    env = os.environ.copy()
+    if args.next:
+        env["IDF_COMPONENT_CONSTRAINTS"] = dongle_m_next.component_constraints()
+    subprocess.run(command, cwd=PROJECT, check=True, env=env)
     validator_command = [sys.executable, str(VALIDATOR), str(effective_sdkconfig)]
     if args.psram:
         validator_command.extend(["--psram", "--thread-buffers", str(args.thread_buffers)])
