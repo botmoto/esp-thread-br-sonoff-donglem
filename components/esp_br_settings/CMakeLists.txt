@@ -1,7 +1,7 @@
 set(srcs)
 set(embed)
 if(CONFIG_ESP_BR_SETTINGS)
-    list(APPEND srcs "src/esp_br_settings.c" "src/esp_br_settings_dataset.c")
+    list(APPEND srcs "src/esp_br_settings.c" "src/esp_br_settings_dataset.c" "src/esp_br_status_stream.c")
     list(APPEND embed
          "web/settings.html"
          "web/radio.html"

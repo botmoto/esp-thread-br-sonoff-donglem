@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Full Radio status responses reuse one output buffer and stop cleanly when a snapshot cannot be completed.
 - The Radio page can [refresh memory separately](docs/br-settings.md#status) and skips overlapping or hidden-tab status polls.
 
 ### Added

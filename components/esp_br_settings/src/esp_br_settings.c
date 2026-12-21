@@ -9,6 +9,7 @@
 
 #include "esp_br_settings.h"
 #include "esp_br_settings_dataset.h"
+#include "esp_br_status_stream.h"
 #include "esp_br_http_security.h"
 
 #include <inttypes.h>
@@ -937,17 +938,17 @@ static bool persist_settings_for_restart(const cJSON *changes, bool replace, cJS
 /*-----------------------------------------------------------------------------------------------
  Status
 -----------------------------------------------------------------------------------------------*/
-static void add_hex(cJSON *obj, const char *name, const uint8_t *bytes, size_t len)
+static bool add_hex(cJSON *obj, const char *name, const uint8_t *bytes, size_t len)
 {
     char buf[2 * OT_OPERATIONAL_DATASET_MAX_LENGTH + 1];
     if (len * 2 + 1 > sizeof(buf)) {
-        return;
+        return false;
     }
     for (size_t i = 0; i < len; i++) {
         snprintf(&buf[i * 2], 3, "%02x", bytes[i]);
     }
     buf[len * 2] = '\0';
-    cJSON_AddStringToObject(obj, name, buf);
+    return cJSON_AddStringToObject(obj, name, buf) != NULL;
 }
 
 static bool backup_section_unavailable(const cJSON *section)
@@ -956,11 +957,11 @@ static bool backup_section_unavailable(const cJSON *section)
     return available && cJSON_IsFalse(available);
 }
 
-static void add_prefix(cJSON *obj, const char *name, const otIp6Prefix *prefix)
+static bool add_prefix(cJSON *obj, const char *name, const otIp6Prefix *prefix)
 {
     char buf[OT_IP6_PREFIX_STRING_SIZE];
     otIp6PrefixToString(prefix, buf, sizeof(buf));
-    cJSON_AddStringToObject(obj, name, buf);
+    return cJSON_AddStringToObject(obj, name, buf) != NULL;
 }
 
 static double error_rate_percent(uint16_t rate)
@@ -973,17 +974,56 @@ static const char *route_preference_name(otRoutePreference preference)
     return (preference >= -1 && preference <= 1) ? s_route_preference_names[preference + 1] : "unknown";
 }
 
+// All status field names are string literals. Avoid a separate allocation for
+// each key in each row and release the value if the parent is missing.
+static bool status_field(cJSON *parent, const char *name, cJSON *value)
+{
+    if (!cJSON_AddItemToObjectCS(parent, name, value)) {
+        cJSON_Delete(value);
+        return false;
+    }
+    return true;
+}
+
+static bool status_number(cJSON *parent, const char *name, double value)
+{
+    return status_field(parent, name, cJSON_CreateNumber(value));
+}
+
+static bool status_string(cJSON *parent, const char *name, const char *value)
+{
+    return status_field(parent, name, cJSON_CreateString(value));
+}
+
+static bool status_bool(cJSON *parent, const char *name, bool value)
+{
+    return status_field(parent, name, cJSON_CreateBool(value));
+}
+
+static cJSON *status_row(cJSON *array)
+{
+    cJSON *row = cJSON_CreateObject();
+    if (!cJSON_AddItemToArray(array, row)) {
+        cJSON_Delete(row);
+        return NULL;
+    }
+    return row;
+}
+
 static cJSON *status_node(otInstance *ins)
 {
     cJSON *node = cJSON_CreateObject();
-    cJSON_AddStringToObject(node, "role", otThreadDeviceRoleToString(otThreadGetDeviceRole(ins)));
-    cJSON_AddNumberToObject(node, "rloc16", otThreadGetRloc16(ins));
-    add_hex(node, "ext_address", otLinkGetExtendedAddress(ins)->m8, OT_EXT_ADDRESS_SIZE);
-    cJSON_AddNumberToObject(node, "partition_id", otThreadGetPartitionId(ins));
-    cJSON_AddNumberToObject(node, "leader_router_id", otThreadGetLeaderRouterId(ins));
-    cJSON_AddNumberToObject(node, "local_leader_weight", otThreadGetLocalLeaderWeight(ins));
-    cJSON_AddNumberToObject(node, "free_heap", esp_get_free_heap_size());
-    cJSON_AddNumberToObject(node, "min_free_heap", esp_get_minimum_free_heap_size());
+    if (!status_string(node, "role", otThreadDeviceRoleToString(otThreadGetDeviceRole(ins))) ||
+        !status_number(node, "rloc16", otThreadGetRloc16(ins)) ||
+        !add_hex(node, "ext_address", otLinkGetExtendedAddress(ins)->m8, OT_EXT_ADDRESS_SIZE) ||
+        !status_number(node, "partition_id", otThreadGetPartitionId(ins)) ||
+        !status_number(node, "leader_router_id", otThreadGetLeaderRouterId(ins)) ||
+        !status_number(node, "local_leader_weight", otThreadGetLocalLeaderWeight(ins)) ||
+        !status_number(node, "free_heap", esp_get_free_heap_size()) ||
+        !status_number(node, "min_free_heap", esp_get_minimum_free_heap_size())) {
+        cJSON_Delete(node);
+        return NULL;
+    }
     return node;
 }
 
@@ -991,16 +1031,28 @@ static cJSON *status_radio(otInstance *ins)
 {
     cJSON *radio = cJSON_CreateObject();
     int8_t value;
-    cJSON_AddNumberToObject(radio, "channel", otLinkGetChannel(ins));
+    if (!status_number(radio, "channel", otLinkGetChannel(ins))) {
+        cJSON_Delete(radio);
+        return NULL;
+    }
     if (otPlatRadioGetTransmitPower(ins, &value) == OT_ERROR_NONE) {
-        cJSON_AddNumberToObject(radio, "tx_power", value);
+        if (!status_number(radio, "tx_power", value)) {
+            cJSON_Delete(radio);
+            return NULL;
+        }
     }
     if (otPlatRadioGetCcaEnergyDetectThreshold(ins, &value) == OT_ERROR_NONE) {
-        cJSON_AddNumberToObject(radio, "cca_threshold", value);
+        if (!status_number(radio, "cca_threshold", value)) {
+            cJSON_Delete(radio);
+            return NULL;
+        }
     }
-    cJSON_AddNumberToObject(radio, "cca_failure_rate_percent", error_rate_percent(otLinkGetCcaFailureRate(ins)));
-    cJSON_AddNumberToObject(radio, "receive_sensitivity", otPlatRadioGetReceiveSensitivity(ins));
-    cJSON_AddStringToObject(radio, "rcp_version", otPlatRadioGetVersionString(ins));
+    if (!status_number(radio, "cca_failure_rate_percent", error_rate_percent(otLinkGetCcaFailureRate(ins))) ||
+        !status_number(radio, "receive_sensitivity", otPlatRadioGetReceiveSensitivity(ins)) ||
+        !status_string(radio, "rcp_version", otPlatRadioGetVersionString(ins))) {
+        cJSON_Delete(radio);
+        return NULL;
+    }
     return radio;
 }
 
@@ -1008,29 +1060,30 @@ static cJSON *status_mac_counters(otInstance *ins)
 {
     const otMacCounters *c = otLinkGetCounters(ins);
     cJSON *obj = cJSON_CreateObject();
-#define ADD_COUNTER(name, field) cJSON_AddNumberToObject(obj, name, c->field)
-    ADD_COUNTER("tx_total", mTxTotal);
-    ADD_COUNTER("tx_unicast", mTxUnicast);
-    ADD_COUNTER("tx_broadcast", mTxBroadcast);
-    ADD_COUNTER("tx_ack_requested", mTxAckRequested);
-    ADD_COUNTER("tx_acked", mTxAcked);
-    ADD_COUNTER("tx_retry", mTxRetry);
-    ADD_COUNTER("tx_err_cca", mTxErrCca);
-    ADD_COUNTER("tx_err_abort", mTxErrAbort);
-    ADD_COUNTER("tx_err_busy_channel", mTxErrBusyChannel);
-    ADD_COUNTER("tx_direct_max_retry_expiry", mTxDirectMaxRetryExpiry);
-    ADD_COUNTER("tx_indirect_max_retry_expiry", mTxIndirectMaxRetryExpiry);
-    ADD_COUNTER("rx_total", mRxTotal);
-    ADD_COUNTER("rx_unicast", mRxUnicast);
-    ADD_COUNTER("rx_broadcast", mRxBroadcast);
-    ADD_COUNTER("rx_err_no_frame", mRxErrNoFrame);
-    ADD_COUNTER("rx_err_unknown_neighbor", mRxErrUnknownNeighbor);
-    ADD_COUNTER("rx_err_invalid_src_addr", mRxErrInvalidSrcAddr);
-    ADD_COUNTER("rx_err_sec", mRxErrSec);
-    ADD_COUNTER("rx_err_fcs", mRxErrFcs);
-    ADD_COUNTER("rx_err_other", mRxErrOther);
-    ADD_COUNTER("rx_duplicated", mRxDuplicated);
-#undef ADD_COUNTER
+    if (!status_number(obj, "tx_total", c->mTxTotal) ||
+        !status_number(obj, "tx_unicast", c->mTxUnicast) ||
+        !status_number(obj, "tx_broadcast", c->mTxBroadcast) ||
+        !status_number(obj, "tx_ack_requested", c->mTxAckRequested) ||
+        !status_number(obj, "tx_acked", c->mTxAcked) ||
+        !status_number(obj, "tx_retry", c->mTxRetry) ||
+        !status_number(obj, "tx_err_cca", c->mTxErrCca) ||
+        !status_number(obj, "tx_err_abort", c->mTxErrAbort) ||
+        !status_number(obj, "tx_err_busy_channel", c->mTxErrBusyChannel) ||
+        !status_number(obj, "tx_direct_max_retry_expiry", c->mTxDirectMaxRetryExpiry) ||
+        !status_number(obj, "tx_indirect_max_retry_expiry", c->mTxIndirectMaxRetryExpiry) ||
+        !status_number(obj, "rx_total", c->mRxTotal) ||
+        !status_number(obj, "rx_unicast", c->mRxUnicast) ||
+        !status_number(obj, "rx_broadcast", c->mRxBroadcast) ||
+        !status_number(obj, "rx_err_no_frame", c->mRxErrNoFrame) ||
+        !status_number(obj, "rx_err_unknown_neighbor", c->mRxErrUnknownNeighbor) ||
+        !status_number(obj, "rx_err_invalid_src_addr", c->mRxErrInvalidSrcAddr) ||
+        !status_number(obj, "rx_err_sec", c->mRxErrSec) ||
+        !status_number(obj, "rx_err_fcs", c->mRxErrFcs) ||
+        !status_number(obj, "rx_err_other", c->mRxErrOther) ||
+        !status_number(obj, "rx_duplicated", c->mRxDuplicated)) {
+        cJSON_Delete(obj);
+        return NULL;
+    }
     return obj;
 }
 
@@ -1038,49 +1091,57 @@ static cJSON *status_mle_counters(otInstance *ins)
 {
     const otMleCounters *c = otThreadGetMleCounters(ins);
     cJSON *obj = cJSON_CreateObject();
-    cJSON_AddNumberToObject(obj, "disabled_role", c->mDisabledRole);
-    cJSON_AddNumberToObject(obj, "detached_role", c->mDetachedRole);
-    cJSON_AddNumberToObject(obj, "child_role", c->mChildRole);
-    cJSON_AddNumberToObject(obj, "router_role", c->mRouterRole);
-    cJSON_AddNumberToObject(obj, "leader_role", c->mLeaderRole);
-    cJSON_AddNumberToObject(obj, "attach_attempts", c->mAttachAttempts);
-    cJSON_AddNumberToObject(obj, "partition_id_changes", c->mPartitionIdChanges);
-    cJSON_AddNumberToObject(obj, "better_partition_attach_attempts", c->mBetterPartitionAttachAttempts);
-    cJSON_AddNumberToObject(obj, "parent_changes", c->mParentChanges);
+    if (!status_number(obj, "disabled_role", c->mDisabledRole) ||
+        !status_number(obj, "detached_role", c->mDetachedRole) ||
+        !status_number(obj, "child_role", c->mChildRole) ||
+        !status_number(obj, "router_role", c->mRouterRole) ||
+        !status_number(obj, "leader_role", c->mLeaderRole) ||
+        !status_number(obj, "attach_attempts", c->mAttachAttempts) ||
+        !status_number(obj, "partition_id_changes", c->mPartitionIdChanges) ||
+        !status_number(obj, "better_partition_attach_attempts", c->mBetterPartitionAttachAttempts) ||
+        !status_number(obj, "parent_changes", c->mParentChanges)) {
+        cJSON_Delete(obj);
+        return NULL;
+    }
     return obj;
 }
 
-static void add_rssi(cJSON *obj, const char *name, int8_t rssi)
+static bool add_rssi(cJSON *obj, const char *name, int8_t rssi)
 {
-    if (rssi == OT_RADIO_RSSI_INVALID) {
-        cJSON_AddNullToObject(obj, name);
-    } else {
-        cJSON_AddNumberToObject(obj, name, rssi);
-    }
+    return status_field(obj, name, rssi == OT_RADIO_RSSI_INVALID ? cJSON_CreateNull() : cJSON_CreateNumber(rssi));
 }
 
 static cJSON *status_neighbors(otInstance *ins)
 {
     cJSON *array = cJSON_CreateArray();
+    if (!array) {
+        return NULL;
+    }
     otNeighborInfoIterator iterator = OT_NEIGHBOR_INFO_ITERATOR_INIT;
     otNeighborInfo info;
     while (otThreadGetNextNeighborInfo(ins, &iterator, &info) == OT_ERROR_NONE) {
-        cJSON *n = cJSON_CreateObject();
-        add_hex(n, "ext_address", info.mExtAddress.m8, OT_EXT_ADDRESS_SIZE);
-        cJSON_AddNumberToObject(n, "rloc16", info.mRloc16);
-        cJSON_AddStringToObject(n, "role", info.mIsChild ? "child" : "router");
-        add_rssi(n, "average_rssi", info.mAverageRssi);
-        add_rssi(n, "last_rssi", info.mLastRssi);
-        cJSON_AddNumberToObject(n, "link_margin", info.mLinkMargin);
-        cJSON_AddNumberToObject(n, "link_quality_in", info.mLinkQualityIn);
-        cJSON_AddNumberToObject(n, "frame_error_rate_percent", error_rate_percent(info.mFrameErrorRate));
-        cJSON_AddNumberToObject(n, "message_error_rate_percent", error_rate_percent(info.mMessageErrorRate));
-        cJSON_AddNumberToObject(n, "age", info.mAge);
-        cJSON_AddNumberToObject(n, "connection_time", info.mConnectionTime);
-        cJSON_AddNumberToObject(n, "version", info.mVersion);
-        cJSON_AddBoolToObject(n, "rx_on_when_idle", info.mRxOnWhenIdle);
-        cJSON_AddBoolToObject(n, "full_thread_device", info.mFullThreadDevice);
-        cJSON_AddItemToArray(array, n);
+        cJSON *n = status_row(array);
+        if (!n) {
+            cJSON_Delete(array);
+            return NULL;
+        }
+        if (!add_hex(n, "ext_address", info.mExtAddress.m8, OT_EXT_ADDRESS_SIZE) ||
+            !status_number(n, "rloc16", info.mRloc16) ||
+            !status_string(n, "role", info.mIsChild ? "child" : "router") ||
+            !add_rssi(n, "average_rssi", info.mAverageRssi) ||
+            !add_rssi(n, "last_rssi", info.mLastRssi) ||
+            !status_number(n, "link_margin", info.mLinkMargin) ||
+            !status_number(n, "link_quality_in", info.mLinkQualityIn) ||
+            !status_number(n, "frame_error_rate_percent", error_rate_percent(info.mFrameErrorRate)) ||
+            !status_number(n, "message_error_rate_percent", error_rate_percent(info.mMessageErrorRate)) ||
+            !status_number(n, "age", info.mAge) ||
+            !status_number(n, "connection_time", info.mConnectionTime) ||
+            !status_number(n, "version", info.mVersion) ||
+            !status_bool(n, "rx_on_when_idle", info.mRxOnWhenIdle) ||
+            !status_bool(n, "full_thread_device", info.mFullThreadDevice)) {
+            cJSON_Delete(array);
+            return NULL;
+        }
     }
     return array;
 }
@@ -1088,6 +1149,9 @@ static cJSON *status_neighbors(otInstance *ins)
 static cJSON *status_routers(otInstance *ins)
 {
     cJSON *array = cJSON_CreateArray();
+    if (!array) {
+        return NULL;
+    }
     uint8_t max_router_id = otThreadGetMaxRouterId(ins);
     uint16_t own_rloc16 = otThreadGetRloc16(ins);
     for (uint8_t id = 0; id <= max_router_id; id++) {
@@ -1097,19 +1161,24 @@ static cJSON *status_routers(otInstance *ins)
         }
         /* OpenThread reports no extended address or link data for the device's own entry. */
         bool self = info.mRloc16 == own_rloc16;
-        cJSON *r = cJSON_CreateObject();
-        cJSON_AddNumberToObject(r, "router_id", info.mRouterId);
-        cJSON_AddNumberToObject(r, "rloc16", info.mRloc16);
-        add_hex(r, "ext_address", self ? otLinkGetExtendedAddress(ins)->m8 : info.mExtAddress.m8,
-                OT_EXT_ADDRESS_SIZE);
-        cJSON_AddBoolToObject(r, "self", self);
-        cJSON_AddNumberToObject(r, "next_hop", info.mNextHop);
-        cJSON_AddNumberToObject(r, "path_cost", info.mPathCost);
-        cJSON_AddNumberToObject(r, "link_quality_in", info.mLinkQualityIn);
-        cJSON_AddNumberToObject(r, "link_quality_out", info.mLinkQualityOut);
-        cJSON_AddNumberToObject(r, "age", info.mAge);
-        cJSON_AddBoolToObject(r, "link_established", info.mLinkEstablished);
-        cJSON_AddItemToArray(array, r);
+        cJSON *r = status_row(array);
+        if (!r) {
+            cJSON_Delete(array);
+            return NULL;
+        }
+        if (!status_number(r, "router_id", info.mRouterId) ||
+            !status_number(r, "rloc16", info.mRloc16) ||
+            !add_hex(r, "ext_address", self ? otLinkGetExtendedAddress(ins)->m8 : info.mExtAddress.m8, OT_EXT_ADDRESS_SIZE) ||
+            !status_bool(r, "self", self) ||
+            !status_number(r, "next_hop", info.mNextHop) ||
+            !status_number(r, "path_cost", info.mPathCost) ||
+            !status_number(r, "link_quality_in", info.mLinkQualityIn) ||
+            !status_number(r, "link_quality_out", info.mLinkQualityOut) ||
+            !status_number(r, "age", info.mAge) ||
+            !status_bool(r, "link_established", info.mLinkEstablished)) {
+            cJSON_Delete(array);
+            return NULL;
+        }
     }
     return array;
 }
@@ -1117,28 +1186,37 @@ static cJSON *status_routers(otInstance *ins)
 static cJSON *status_children(otInstance *ins)
 {
     cJSON *array = cJSON_CreateArray();
+    if (!array) {
+        return NULL;
+    }
     uint16_t max_children = otThreadGetMaxAllowedChildren(ins);
     for (uint16_t index = 0; index < max_children; index++) {
         otChildInfo info;
         if (otThreadGetChildInfoByIndex(ins, index, &info) != OT_ERROR_NONE) {
             continue;
         }
-        cJSON *c = cJSON_CreateObject();
-        cJSON_AddNumberToObject(c, "child_id", info.mChildId);
-        cJSON_AddNumberToObject(c, "rloc16", info.mRloc16);
-        add_hex(c, "ext_address", info.mExtAddress.m8, OT_EXT_ADDRESS_SIZE);
-        cJSON_AddNumberToObject(c, "timeout", info.mTimeout);
-        cJSON_AddNumberToObject(c, "age", info.mAge);
-        add_rssi(c, "average_rssi", info.mAverageRssi);
-        add_rssi(c, "last_rssi", info.mLastRssi);
-        cJSON_AddNumberToObject(c, "link_quality_in", info.mLinkQualityIn);
-        cJSON_AddNumberToObject(c, "frame_error_rate_percent", error_rate_percent(info.mFrameErrorRate));
-        cJSON_AddNumberToObject(c, "message_error_rate_percent", error_rate_percent(info.mMessageErrorRate));
-        cJSON_AddNumberToObject(c, "queued_messages", info.mQueuedMessageCnt);
-        cJSON_AddNumberToObject(c, "version", info.mVersion);
-        cJSON_AddBoolToObject(c, "rx_on_when_idle", info.mRxOnWhenIdle);
-        cJSON_AddBoolToObject(c, "full_thread_device", info.mFullThreadDevice);
-        cJSON_AddItemToArray(array, c);
+        cJSON *c = status_row(array);
+        if (!c) {
+            cJSON_Delete(array);
+            return NULL;
+        }
+        if (!status_number(c, "child_id", info.mChildId) ||
+            !status_number(c, "rloc16", info.mRloc16) ||
+            !add_hex(c, "ext_address", info.mExtAddress.m8, OT_EXT_ADDRESS_SIZE) ||
+            !status_number(c, "timeout", info.mTimeout) ||
+            !status_number(c, "age", info.mAge) ||
+            !add_rssi(c, "average_rssi", info.mAverageRssi) ||
+            !add_rssi(c, "last_rssi", info.mLastRssi) ||
+            !status_number(c, "link_quality_in", info.mLinkQualityIn) ||
+            !status_number(c, "frame_error_rate_percent", error_rate_percent(info.mFrameErrorRate)) ||
+            !status_number(c, "message_error_rate_percent", error_rate_percent(info.mMessageErrorRate)) ||
+            !status_number(c, "queued_messages", info.mQueuedMessageCnt) ||
+            !status_number(c, "version", info.mVersion) ||
+            !status_bool(c, "rx_on_when_idle", info.mRxOnWhenIdle) ||
+            !status_bool(c, "full_thread_device", info.mFullThreadDevice)) {
+            cJSON_Delete(array);
+            return NULL;
+        }
     }
     return array;
 }
@@ -1147,34 +1225,56 @@ static cJSON *status_trel(otInstance *ins)
 {
     cJSON *trel = cJSON_CreateObject();
 #if CONFIG_OPENTHREAD_RADIO_TREL
-    cJSON_AddBoolToObject(trel, "supported", true);
-    cJSON_AddBoolToObject(trel, "enabled", otTrelIsEnabled(ins));
-    cJSON_AddNumberToObject(trel, "udp_port", otTrelGetUdpPort(ins));
+    if (!status_bool(trel, "supported", true) ||
+        !status_bool(trel, "enabled", otTrelIsEnabled(ins)) ||
+        !status_number(trel, "udp_port", otTrelGetUdpPort(ins))) {
+        cJSON_Delete(trel);
+        return NULL;
+    }
     cJSON *peers = cJSON_AddArrayToObject(trel, "peers");
+    if (!peers) {
+        cJSON_Delete(trel);
+        return NULL;
+    }
     otTrelPeerIterator iterator;
     const otTrelPeer *peer;
     otTrelInitPeerIterator(ins, &iterator);
     while ((peer = otTrelGetNextPeer(ins, &iterator)) != NULL) {
-        cJSON *p = cJSON_CreateObject();
+        cJSON *p = status_row(peers);
+        if (!p) {
+            cJSON_Delete(trel);
+            return NULL;
+        }
         char addr[OT_IP6_SOCK_ADDR_STRING_SIZE];
-        add_hex(p, "ext_address", peer->mExtAddress.m8, OT_EXT_ADDRESS_SIZE);
-        add_hex(p, "ext_panid", peer->mExtPanId.m8, OT_EXT_PAN_ID_SIZE);
+        if (!add_hex(p, "ext_address", peer->mExtAddress.m8, OT_EXT_ADDRESS_SIZE) ||
+            !add_hex(p, "ext_panid", peer->mExtPanId.m8, OT_EXT_PAN_ID_SIZE)) {
+            cJSON_Delete(trel);
+            return NULL;
+        }
         otIp6SockAddrToString(&peer->mSockAddr, addr, sizeof(addr));
-        cJSON_AddStringToObject(p, "address", addr);
-        cJSON_AddItemToArray(peers, p);
+        if (!status_string(p, "address", addr)) {
+            cJSON_Delete(trel);
+            return NULL;
+        }
     }
     const otTrelCounters *counters = otTrelGetCounters(ins);
     if (counters) {
         cJSON *c = cJSON_AddObjectToObject(trel, "counters");
-        cJSON_AddNumberToObject(c, "tx_packets", counters->mTxPackets);
-        cJSON_AddNumberToObject(c, "tx_bytes", counters->mTxBytes);
-        cJSON_AddNumberToObject(c, "tx_failure", counters->mTxFailure);
-        cJSON_AddNumberToObject(c, "rx_packets", counters->mRxPackets);
-        cJSON_AddNumberToObject(c, "rx_bytes", counters->mRxBytes);
+        if (!status_number(c, "tx_packets", counters->mTxPackets) ||
+            !status_number(c, "tx_bytes", counters->mTxBytes) ||
+            !status_number(c, "tx_failure", counters->mTxFailure) ||
+            !status_number(c, "rx_packets", counters->mRxPackets) ||
+            !status_number(c, "rx_bytes", counters->mRxBytes)) {
+            cJSON_Delete(trel);
+            return NULL;
+        }
     }
 #else
     (void)ins;
-    cJSON_AddBoolToObject(trel, "supported", false);
+    if (!status_bool(trel, "supported", false)) {
+        cJSON_Delete(trel);
+        return NULL;
+    }
 #endif
     return trel;
 }
@@ -1259,41 +1359,71 @@ static cJSON *status_border_routing(otInstance *ins)
     otIp6Prefix prefix;
     otRoutePreference preference;
 
-    cJSON_AddStringToObject(br, "state", br_state_name(otBorderRoutingGetState(ins)));
+    if (!status_string(br, "state", br_state_name(otBorderRoutingGetState(ins)))) {
+        cJSON_Delete(br);
+        return NULL;
+    }
     if (otBorderRoutingGetOmrPrefix(ins, &prefix) == OT_ERROR_NONE) {
-        add_prefix(br, "local_omr_prefix", &prefix);
+        if (!add_prefix(br, "local_omr_prefix", &prefix)) {
+            cJSON_Delete(br);
+            return NULL;
+        }
     }
     if (otBorderRoutingGetFavoredOmrPrefix(ins, &prefix, &preference) == OT_ERROR_NONE) {
-        add_prefix(br, "favored_omr_prefix", &prefix);
-        cJSON_AddStringToObject(br, "favored_omr_preference", route_preference_name(preference));
+        if (!add_prefix(br, "favored_omr_prefix", &prefix) ||
+            !status_string(br, "favored_omr_preference", route_preference_name(preference))) {
+            cJSON_Delete(br);
+            return NULL;
+        }
     }
     if (otBorderRoutingGetOnLinkPrefix(ins, &prefix) == OT_ERROR_NONE) {
-        add_prefix(br, "local_on_link_prefix", &prefix);
+        if (!add_prefix(br, "local_on_link_prefix", &prefix)) {
+            cJSON_Delete(br);
+            return NULL;
+        }
     }
     if (otBorderRoutingGetFavoredOnLinkPrefix(ins, &prefix) == OT_ERROR_NONE) {
-        add_prefix(br, "favored_on_link_prefix", &prefix);
+        if (!add_prefix(br, "favored_on_link_prefix", &prefix)) {
+            cJSON_Delete(br);
+            return NULL;
+        }
     }
-    cJSON_AddStringToObject(br, "rio_preference",
-                            route_preference_name(otBorderRoutingGetRouteInfoOptionPreference(ins)));
-    cJSON_AddStringToObject(br, "route_preference", route_preference_name(otBorderRoutingGetRoutePreference(ins)));
-    cJSON_AddStringToObject(br, "dhcp6_pd_state", dhcp6_pd_state_name(otBorderRoutingDhcp6PdGetState(ins)));
-    cJSON_AddStringToObject(br, "nat64_state", nat64_state_name(otNat64GetPrefixManagerState(ins)));
+    if (!status_string(br, "rio_preference", route_preference_name(otBorderRoutingGetRouteInfoOptionPreference(ins))) ||
+        !status_string(br, "route_preference", route_preference_name(otBorderRoutingGetRoutePreference(ins))) ||
+        !status_string(br, "dhcp6_pd_state", dhcp6_pd_state_name(otBorderRoutingDhcp6PdGetState(ins))) ||
+        !status_string(br, "nat64_state", nat64_state_name(otNat64GetPrefixManagerState(ins)))) {
+        cJSON_Delete(br);
+        return NULL;
+    }
 
     cJSON *prefixes = cJSON_AddArrayToObject(br, "prefix_table");
+    if (!prefixes) {
+        cJSON_Delete(br);
+        return NULL;
+    }
     otBorderRoutingPrefixTableIterator iterator;
     otBorderRoutingPrefixTableEntry entry;
     otBorderRoutingPrefixTableInitIterator(ins, &iterator);
     while (otBorderRoutingGetNextPrefixTableEntry(ins, &iterator, &entry) == OT_ERROR_NONE) {
-        cJSON *e = cJSON_CreateObject();
+        cJSON *e = status_row(prefixes);
+        if (!e) {
+            cJSON_Delete(br);
+            return NULL;
+        }
         char router[OT_IP6_ADDRESS_STRING_SIZE];
-        add_prefix(e, "prefix", &entry.mPrefix);
+        if (!add_prefix(e, "prefix", &entry.mPrefix)) {
+            cJSON_Delete(br);
+            return NULL;
+        }
         otIp6AddressToString(&entry.mRouter.mAddress, router, sizeof(router));
-        cJSON_AddStringToObject(e, "router", router);
-        cJSON_AddBoolToObject(e, "on_link", entry.mIsOnLink);
-        cJSON_AddNumberToObject(e, "valid_lifetime", entry.mValidLifetime);
-        cJSON_AddNumberToObject(e, "preferred_lifetime", entry.mPreferredLifetime);
-        cJSON_AddStringToObject(e, "route_preference", route_preference_name(entry.mRoutePreference));
-        cJSON_AddItemToArray(prefixes, e);
+        if (!status_string(e, "router", router) ||
+            !status_bool(e, "on_link", entry.mIsOnLink) ||
+            !status_number(e, "valid_lifetime", entry.mValidLifetime) ||
+            !status_number(e, "preferred_lifetime", entry.mPreferredLifetime) ||
+            !status_string(e, "route_preference", route_preference_name(entry.mRoutePreference))) {
+            cJSON_Delete(br);
+            return NULL;
+        }
     }
     return br;
 }
@@ -1301,9 +1431,12 @@ static cJSON *status_border_routing(otInstance *ins)
 static cJSON *status_services(otInstance *ins)
 {
     cJSON *services = cJSON_CreateObject();
-    cJSON_AddStringToObject(services, "backbone_router", bbr_state_name(otBackboneRouterGetState(ins)));
-    cJSON_AddStringToObject(services, "srp_server", srp_state_name(otSrpServerGetState(ins)));
-    cJSON_AddNumberToObject(services, "srp_server_port", otSrpServerGetPort(ins));
+    if (!status_string(services, "backbone_router", bbr_state_name(otBackboneRouterGetState(ins))) ||
+        !status_string(services, "srp_server", srp_state_name(otSrpServerGetState(ins))) ||
+        !status_number(services, "srp_server_port", otSrpServerGetPort(ins))) {
+        cJSON_Delete(services);
+        return NULL;
+    }
     return services;
 }
 
@@ -1947,7 +2080,8 @@ static esp_err_t memory_get_handler(httpd_req_t *req)
 
     char buffers[80] = "null";
     otInstance *ins = esp_openthread_get_instance();
-    if (ins && esp_openthread_lock_acquire(pdMS_TO_TICKS(50))) {
+    if (ins && atomic_load_explicit(&s_settings_ot_ready, memory_order_acquire) &&
+        esp_openthread_lock_acquire(pdMS_TO_TICKS(50))) {
         otBufferInfo info;
         otMessageGetBufferInfo(ins, &info);
         esp_openthread_lock_release();
@@ -1976,26 +2110,61 @@ static esp_err_t memory_get_handler(httpd_req_t *req)
     return httpd_resp_send(req, body, length);
 }
 
+static cJSON *status_snapshot(otInstance *ins)
+{
+    static const struct {
+        const char *name;
+        cJSON *(*read)(otInstance *);
+    } sections[] = {
+        {"node", status_node}, {"radio", status_radio},
+        {"mac_counters", status_mac_counters}, {"mle_counters", status_mle_counters},
+        {"neighbors", status_neighbors}, {"routers", status_routers},
+        {"children", status_children}, {"trel", status_trel},
+        {"border_routing", status_border_routing}, {"services", status_services},
+    };
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root || !cJSON_AddNumberToObject(root, "error", OT_ERROR_NONE)) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    cJSON *result = cJSON_AddObjectToObject(root, "result");
+    if (!result || !cJSON_AddStringToObject(root, "message", "Status: Success")) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
+        cJSON *section = sections[i].read(ins);
+        // The table owns the names for the lifetime of the firmware.
+        if (!section || !cJSON_AddItemToObjectCS(result, sections[i].name, section)) {
+            cJSON_Delete(section);
+            cJSON_Delete(root);
+            return NULL;
+        }
+    }
+    return root;
+}
+
 static esp_err_t status_get_handler(httpd_req_t *req)
 {
     otInstance *ins = esp_openthread_get_instance();
-    if (!ins) {
+    if (!ins || !atomic_load_explicit(&s_settings_ot_ready, memory_order_acquire)) {
         return send_error(req, "503 Service Unavailable", "Thread is not initialized", NULL);
     }
-    cJSON *result = cJSON_CreateObject();
-    esp_openthread_lock_acquire(portMAX_DELAY);
-    cJSON_AddItemToObject(result, "node", status_node(ins));
-    cJSON_AddItemToObject(result, "radio", status_radio(ins));
-    cJSON_AddItemToObject(result, "mac_counters", status_mac_counters(ins));
-    cJSON_AddItemToObject(result, "mle_counters", status_mle_counters(ins));
-    cJSON_AddItemToObject(result, "neighbors", status_neighbors(ins));
-    cJSON_AddItemToObject(result, "routers", status_routers(ins));
-    cJSON_AddItemToObject(result, "children", status_children(ins));
-    cJSON_AddItemToObject(result, "trel", status_trel(ins));
-    cJSON_AddItemToObject(result, "border_routing", status_border_routing(ins));
-    cJSON_AddItemToObject(result, "services", status_services(ins));
+    if (!esp_openthread_lock_acquire(portMAX_DELAY)) {
+        return send_error(req, "503 Service Unavailable", "Thread is busy", NULL);
+    }
+    cJSON *snapshot = status_snapshot(ins);
     esp_openthread_lock_release();
-    return send_json(req, "200 OK", envelope(OT_ERROR_NONE, result, "Status: Success"));
+    if (!snapshot) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+    esp_err_t err = esp_br_send_status(req, snapshot);
+    cJSON_Delete(snapshot);
+    if (err == ESP_ERR_NO_MEM) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+    return err;
 }
 
 typedef struct {

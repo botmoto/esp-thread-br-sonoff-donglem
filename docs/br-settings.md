@@ -135,6 +135,12 @@ SRP server).
 RSSI values are `null` until OpenThread has a measurement. The device's own entry in `routers`
 has `"self": true`; its link fields carry no meaning.
 
+The botmoto build captures one complete snapshot, releases the Thread lock
+and sends the same JSON using HTTP chunked transfer. It reuses a 1 KiB output
+buffer and can allocate separately for an unusually long individual string.
+If a required field cannot be allocated, the request fails before a partial
+snapshot is sent. The tree itself still grows with the network.
+
 ### `GET /br/netif`
 
 Read-only lwIP interface snapshot with each interface name, its IPv4 address (when assigned),

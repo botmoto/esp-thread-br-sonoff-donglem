@@ -36,7 +36,8 @@ static void heap_caps_get_info(multi_heap_info_t *out, unsigned caps)
 }
 
 #define heap_caps_get_total_size(caps) (external ? UINT32_MAX : 0)
-#define esp_openthread_get_instance() (ready ? &instance : NULL)
+#define esp_openthread_get_instance() (&instance)
+#define atomic_load_explicit(flag, order) ready
 #define pdMS_TO_TICKS(ms) (ms)
 #define esp_openthread_lock_acquire(ticks) (locked = !busy && (ticks) <= 50)
 #define otMessageGetBufferInfo(ins, info) do { assert(locked); *(info) = counters; } while (0)
