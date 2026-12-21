@@ -32,6 +32,8 @@
         <div class="card"><div class="card-header">TREL</div><div id="trel"></div></div>
     </div>
 
+    <div class="card section"><div class="card-header">Running firmware</div><div id="firmware"></div></div>
+
     <div class="card section">
         <div class="card-header flex-between">
             <span>Memory</span>
@@ -120,7 +122,10 @@ function render(r) {
         ['local_leader_weight', 'Local leader weight'], ['free_heap', 'Combined free heap'], ['min_free_heap', 'Combined minimum']]);
     document.getElementById('radio').innerHTML = rows(r.radio, [
         ['channel', 'Channel'], ['tx_power', 'TX power', dbm], ['cca_threshold', 'CCA threshold', dbm],
-        ['cca_failure_rate_percent', 'CCA failure rate', pct], ['receive_sensitivity', 'RX sensitivity', dbm],
+        ['cca_failure_rate_percent', 'CCA failure rate', pct], ['receive_sensitivity', 'RX sensitivity', dbm]]);
+    document.getElementById('firmware').innerHTML = rows(r.radio, [
+        ['host_version', 'Host application'], ['openthread_version', 'OpenThread runtime'],
+        ['openthread_api_version', 'OpenThread API'], ['idf_version', 'ESP-IDF'],
         ['rcp_version', 'RCP version']]);
     var t = r.trel || {};
     document.getElementById('trel').innerHTML = t.supported

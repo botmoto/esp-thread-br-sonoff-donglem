@@ -1030,6 +1030,7 @@ static cJSON *status_node(otInstance *ins)
 static cJSON *status_radio(otInstance *ins)
 {
     cJSON *radio = cJSON_CreateObject();
+    const esp_app_desc_t *app = esp_app_get_description();
     int8_t value;
     if (!status_number(radio, "channel", otLinkGetChannel(ins))) {
         cJSON_Delete(radio);
@@ -1049,6 +1050,10 @@ static cJSON *status_radio(otInstance *ins)
     }
     if (!status_number(radio, "cca_failure_rate_percent", error_rate_percent(otLinkGetCcaFailureRate(ins))) ||
         !status_number(radio, "receive_sensitivity", otPlatRadioGetReceiveSensitivity(ins)) ||
+        !status_string(radio, "host_version", app ? app->version : "unknown") ||
+        !status_string(radio, "openthread_version", otGetVersionString()) ||
+        !status_number(radio, "openthread_api_version", OPENTHREAD_API_VERSION) ||
+        !status_string(radio, "idf_version", esp_get_idf_version()) ||
         !status_string(radio, "rcp_version", otPlatRadioGetVersionString(ins))) {
         cJSON_Delete(radio);
         return NULL;
