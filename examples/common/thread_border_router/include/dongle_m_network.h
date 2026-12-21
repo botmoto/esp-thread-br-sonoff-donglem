@@ -13,3 +13,6 @@ esp_err_t dongle_m_network_start_runtime_monitor(void);
 
 /* Non-sensitive state for bounded USB restore readiness guidance. */
 const char *dongle_m_network_state_name(void);
+
+/* Live driver readback for Settings. Does not start a stopped station. */
+const char *dongle_m_network_wifi_power(void);

@@ -7,9 +7,31 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dongle_m_next as stack
+import build_dongle_m as build
 
 
 class NextBuildTests(unittest.TestCase):
+    def test_power_options_are_checked_against_the_effective_sdkconfig(self):
+        for power, duty in (("balanced", 25), ("latency", 100), ("latency", 1)):
+            settings = {"ESP_BR_DONGLE_M_WIFI_LOW_LATENCY": power == "latency",
+                        "ESP_BR_DONGLE_M_LED_BRIGHTNESS": duty}
+            stack.check_power(settings, power, duty)
+            defaults = build.power_defaults(power, duty)
+            self.assertIn("LOW_LATENCY=" + ("y" if power == "latency" else "n"), defaults)
+            self.assertIn(f"BRIGHTNESS={duty}\n", defaults)
+            for mismatch in ({}, {**settings, "ESP_BR_DONGLE_M_LED_BRIGHTNESS": 0},
+                             {**settings, "ESP_BR_DONGLE_M_WIFI_LOW_LATENCY": power != "latency"}):
+                with self.assertRaises(ValueError):
+                    stack.check_power(mismatch, power, duty)
+
+    def test_bad_power_options_rejected_before_build(self):
+        for flags in (["--wifi-power", "balanced"], ["--next", "--led-brightness", "0"],
+                      ["--next", "--led-brightness", "101"], ["--next", "--wifi-power", "max"]):
+            with patch.object(sys, "argv", ["build", "--build-dir", "unused", *flags]), \
+                    patch("sys.stderr"), patch("subprocess.run") as command, self.assertRaises(SystemExit):
+                build.main()
+            command.assert_not_called()
+
     def test_constraints_follow_component_pins(self):
         components = {"vendor/first": {"version": "1.0.1"}, "vendor/second": {"version": "2.0.0"}}
         with patch.dict(stack.PINS, components=components):

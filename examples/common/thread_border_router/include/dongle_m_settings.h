@@ -20,6 +20,9 @@ void dongle_m_settings_init(void);
 /* Network mode for this boot; changes made on the console apply after a reboot. */
 dongle_m_netmode_t dongle_m_settings_netmode(void);
 
+/* Station policy captured at boot, including an optional saved override. */
+bool dongle_m_settings_wifi_low_latency(void);
+
 /* Uses a configured hostname as DHCP hostname; leaves the ESP-IDF default otherwise. */
 void dongle_m_settings_apply_dhcp_hostname(esp_netif_t *netif);
 

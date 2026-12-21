@@ -1657,6 +1657,34 @@ esp_err_t esp_br_settings_management_restore_readiness(cJSON *result)
     return ok ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
+/* Stage the board settings before the Thread edits. Never run board callbacks
+ * under the Thread lock. A mixed request needs the exact prior NVS state. */
+static bool stage_device_changes(const cJSON *device, bool mixed, cJSON *results, cJSON *errors, cJSON **prior)
+{
+    if (!device->child) return true;
+    if (mixed) {
+        *prior = cJSON_CreateObject();
+        if (!*prior || !s_device_snapshot || !s_device_restore || s_device_snapshot(*prior) != ESP_OK) {
+            cJSON_AddStringToObject(errors, "device", "snapshot failed");
+            cJSON_Delete(*prior);
+            *prior = NULL;
+            return false;
+        }
+    }
+    if (s_device_update(device, results, errors, true) == ESP_OK) return true;
+    cJSON_Delete(*prior);
+    *prior = NULL;
+    return false;
+}
+
+static void finish_device_changes(cJSON *prior, bool success, cJSON *errors)
+{
+    if (prior && !success && s_device_restore(prior, errors, true) != ESP_OK) {
+        cJSON_AddStringToObject(errors, "device", "rollback failed");
+    }
+    cJSON_Delete(prior);
+}
+
 esp_err_t esp_br_settings_management_set(const cJSON *changes, cJSON *result, cJSON *errors)
 {
     if (!cJSON_IsObject(changes) || !result || !errors) return ESP_ERR_INVALID_ARG;
@@ -1676,6 +1704,8 @@ esp_err_t esp_br_settings_management_set(const cJSON *changes, cJSON *result, cJ
     if (advanced->child) valid = update_settings(ins, advanced, false, errors, result, false);
     if (valid && device->child && (!s_device_update || s_device_update(device, result, errors, false) != ESP_OK))
         valid = false;
+    cJSON *prior = NULL;
+    if (valid) valid = stage_device_changes(device, advanced->child != NULL, result, errors, &prior);
     bool locked = false;
     if (valid && advanced->child) {
         if (ins) {
@@ -1693,7 +1723,7 @@ esp_err_t esp_br_settings_management_set(const cJSON *changes, cJSON *result, cJ
         esp_openthread_lock_release();
         locked = false;
     }
-    if (valid && device->child && s_device_update(device, result, errors, true) != ESP_OK) valid = false;
+    finish_device_changes(prior, valid, errors);
     cJSON_Delete(advanced); cJSON_Delete(device);
     return valid ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
@@ -2020,9 +2050,20 @@ static esp_err_t settings_reset_handler_impl(httpd_req_t *req)
     cJSON *results = cJSON_CreateObject();
     cJSON *advanced = cJSON_CreateObject();
     cJSON *device = cJSON_CreateObject();
+    if (!changes || !errors || !results || !advanced || !device) {
+        cJSON_Delete(changes);
+        cJSON_Delete(errors);
+        cJSON_Delete(results);
+        cJSON_Delete(advanced);
+        cJSON_Delete(device);
+        return send_error(req, "500 Internal Server Error", "Insufficient memory for reset", NULL);
+    }
     if (reset_all) {
         cJSON_AddNullToObject(device, "netmode");
         cJSON_AddNullToObject(device, "hostname");
+#if CONFIG_ESP_BR_BOARD_SONOFF_DONGLE_M
+        cJSON_AddNullToObject(device, "wifi_power");
+#endif
     } else {
         cJSON *item;
         cJSON_ArrayForEach(item, changes) {
@@ -2046,14 +2087,14 @@ static esp_err_t settings_reset_handler_impl(httpd_req_t *req)
     if (ok && cJSON_GetArraySize(device) > 0) {
         ok = s_device_update && s_device_update(device, results, errors, false) == ESP_OK;
     }
+    cJSON *prior = NULL;
+    if (ok) ok = stage_device_changes(device, reset_all || advanced->child != NULL, results, errors, &prior);
     if (ok && (reset_all || cJSON_GetArraySize(advanced) > 0)) {
         esp_openthread_lock_acquire(portMAX_DELAY);
         ok = update_settings(ins, advanced, reset_all, errors, results, true);
         esp_openthread_lock_release();
     }
-    if (ok && cJSON_GetArraySize(device) > 0) {
-        ok = s_device_update(device, results, errors, true) == ESP_OK;
-    }
+    finish_device_changes(prior, ok, errors);
     cJSON *settings = NULL;
     if (ok) {
         if (ins) esp_openthread_lock_acquire(portMAX_DELAY);

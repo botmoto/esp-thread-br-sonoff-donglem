@@ -92,7 +92,16 @@ def check_compiler(sdk, compiler):
     return recommended[0]
 
 
-def verify(build_dir, project, radio="bundled"):
+def check_power(settings, wifi_power, led_brightness):
+    if wifi_power not in ("latency", "balanced") or not 1 <= led_brightness <= 100:
+        raise ValueError("invalid power defaults")
+    if settings.get("ESP_BR_DONGLE_M_WIFI_LOW_LATENCY") is not (wifi_power == "latency"):
+        raise ValueError("Wi-Fi power default mismatch")
+    if settings.get("ESP_BR_DONGLE_M_LED_BRIGHTNESS") != led_brightness:
+        raise ValueError("LED brightness mismatch")
+
+
+def verify(build_dir, project, radio="bundled", wifi_power="latency", led_brightness=100):
     description = json.loads((build_dir / "project_description.json").read_text(encoding="utf-8"))
     sdk = Path(os.environ["IDF_PATH"]).resolve()
     if Path(description["idf_path"]).resolve() != sdk or description["target"] != "esp32":
@@ -102,12 +111,14 @@ def verify(build_dir, project, radio="bundled"):
     config_path = build_dir / "config/sdkconfig.json"
     check_production(config_path)
     settings = json.loads(config_path.read_text(encoding="utf-8"))
+    check_power(settings, wifi_power, led_brightness)
     for symbol, expected in EXPECTED.items():
         if settings.get(symbol) != expected:
             raise ValueError(f"expected CONFIG_{symbol}={expected}")
     image = (build_dir / "esp_ot_br.bin").read_bytes()
     check_image(image)
     record = {**PINS, "radio": radio, "app_sha256": hashlib.sha256(image).hexdigest(),
+              "wifi_power_default": wifi_power, "led_brightness": led_brightness,
               "host_version": description["project_version"], "xtensa": compiler,
               "nd6_queue": settings["LWIP_IPV6_MEMP_NUM_ND6_QUEUE"],
               "board": "sonoff-dongle-m", "psram": settings.get("SPIRAM", False),

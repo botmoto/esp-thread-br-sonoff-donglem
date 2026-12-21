@@ -47,7 +47,8 @@ def validate_module_graph(output):
     """Reject missing or remote dependencies in the production browser graph."""
     import re
 
-    output = Path(output)
+    # Match the resolved module paths even under a symlinked temporary directory.
+    output = Path(output).resolve()
     sources = [output / "flasher" / "flasher.js", output / "br" / "backup_crypto.js"]
     visited = set()
     while sources:

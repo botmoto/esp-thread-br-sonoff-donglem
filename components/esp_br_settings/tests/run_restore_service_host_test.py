@@ -51,6 +51,8 @@ functions = [
     "static esp_err_t persist_setting_value(", "static esp_err_t persist_setting(",
     "static esp_err_t load_settings(", "static cJSON *value_to_json(",
     "static bool json_to_value(", "static bool update_settings(",
+    "static bool stage_device_changes(", "static void finish_device_changes(",
+    "esp_err_t esp_br_settings_management_set(",
     "static bool persist_settings_for_restart(",
     "static cJSON *saved_advanced_settings(",
     "esp_err_t esp_br_settings_management_restore_readiness(",
@@ -94,6 +96,10 @@ typedef int nvs_handle_t;
 #define BACKUP_VERSION 1
 #define NVS_NAMESPACE "br_settings"
 #define NVS_NETMODE "net_mode"
+#define NVS_WIFI_POWER "wifi_power"
+#define NETMODE_HINT "invalid mode"
+#define HOSTNAME_HINT "invalid hostname"
+#define CONFIG_ESP_BR_DONGLE_M_WIFI_LOW_LATENCY 1
 #define NVS_HOSTNAME "hostname"
 #define HOSTNAME_MAX_LEN 32
 #define DEFAULT_HOSTNAME "esp-ot-br"
@@ -119,9 +125,12 @@ static otError s_apply_error[NUM_SETTINGS];
 static otInstance *s_instance;
 static bool s_lock_available;
 static bool fail_wifi_password_once;
+static bool fail_power_once;
 static const char *fail_readonly_namespace;
 typedef enum { DONGLE_M_NETMODE_AUTO, DONGLE_M_NETMODE_ETHERNET, DONGLE_M_NETMODE_WIFI } dongle_m_netmode_t;
 static const char *const k_netmode_names[] = {"auto", "ethernet", "wifi"};
+static dongle_m_netmode_t s_netmode;
+static const char *dongle_m_network_wifi_power(void) {return "latency";}
 static char s_hostname[HOSTNAME_MAX_LEN + 1];
 static bool s_custom_hostname;
 typedef esp_err_t (*device_restore_fn)(const cJSON *, cJSON *, bool);
@@ -130,6 +139,7 @@ typedef esp_err_t (*device_snapshot_fn)(cJSON *);
 static device_restore_fn s_device_restore;
 static device_backup_fn s_device_backup;
 static device_snapshot_fn s_device_snapshot;
+static esp_err_t (*s_device_update)(const cJSON *, cJSON *, cJSON *, bool);
 static const char *err_name(esp_err_t e) { return e == ESP_OK ? "ESP_OK" : e == ESP_ERR_NVS_NOT_FOUND ? "ESP_ERR_NVS_NOT_FOUND" : e == ESP_ERR_INVALID_ARG ? "ESP_ERR_INVALID_ARG" : e == ESP_ERR_INVALID_STATE ? "ESP_ERR_INVALID_STATE" : "ESP_FAIL"; }
 #define esp_err_to_name err_name
 
@@ -145,7 +155,9 @@ static esp_err_t alloc_key(const char *ns,const char *key) {int i=slot(ns,key);i
 static esp_err_t nvs_get_i32(nvs_handle_t h,const char *key,int32_t *v) {int i=slot(handle_namespaces[h],key);if(i<0)return ESP_ERR_NVS_NOT_FOUND;*v=(int32_t)strtol(nvs[i].value,NULL,10);return ESP_OK;}
 static esp_err_t nvs_set_i32(nvs_handle_t h,const char *key,int32_t v) {int i=alloc_key(handle_namespaces[h],key);if(i<0)return ESP_FAIL;snprintf(nvs[i].value,sizeof(nvs[i].value),"%d",v);return ESP_OK;}
 static esp_err_t nvs_get_u8(nvs_handle_t h,const char *key,uint8_t *v) {int i=slot(handle_namespaces[h],key);if(i<0)return ESP_ERR_NVS_NOT_FOUND;*v=(uint8_t)strtol(nvs[i].value,NULL,10);return ESP_OK;}
-static esp_err_t nvs_set_u8(nvs_handle_t h,const char *key,uint8_t v) {int i=alloc_key(handle_namespaces[h],key);if(i<0)return ESP_FAIL;snprintf(nvs[i].value,sizeof(nvs[i].value),"%u",v);return ESP_OK;}
+static esp_err_t nvs_set_u8(nvs_handle_t h,const char *key,uint8_t v) {
+ if(fail_power_once && !strcmp(key,NVS_WIFI_POWER)){fail_power_once=false;return ESP_FAIL;}
+ int i=alloc_key(handle_namespaces[h],key);if(i<0)return ESP_FAIL;snprintf(nvs[i].value,sizeof(nvs[i].value),"%u",v);return ESP_OK;}
 static esp_err_t nvs_erase_key(nvs_handle_t h,const char *key) {int i=slot(handle_namespaces[h],key);if(i<0)return ESP_ERR_NVS_NOT_FOUND;nvs[i].used=false;return ESP_OK;}
 static esp_err_t nvs_get_str(nvs_handle_t h,const char *key,char *v,size_t *len) {int i=slot(handle_namespaces[h],key);if(i<0)return ESP_ERR_NVS_NOT_FOUND;size_t need=strlen(nvs[i].value)+1;if(*len<need)return ESP_FAIL;memcpy(v,nvs[i].value,need);*len=need;return ESP_OK;}
 static esp_err_t nvs_set_str(nvs_handle_t h,const char *key,const char *v) {int i=alloc_key(handle_namespaces[h],key);if(i<0)return ESP_FAIL;strcpy(nvs[i].value,v);return ESP_OK;}
@@ -189,9 +201,50 @@ static void assert_snapshot_error(const char *json,const char *section) {
 }
 int main(void) {
  s_device_restore=dongle_m_settings_restore; s_device_snapshot=dongle_m_settings_snapshot;
+ s_device_update=update_device_settings;
+ cJSON *result = cJSON_CreateObject(), *errors = cJSON_CreateObject();
+ cJSON *mixed=cJSON_Parse("{\"device.netmode\":\"wifi\",\"device.wifi_power\":\"balanced\",\"router_eligible\":true}");
+ fail_readonly_namespace="br";
+ assert(esp_br_settings_management_set(mixed,result,errors)!=ESP_OK);
+ fail_readonly_namespace=NULL;
+ assert(slot("br","net_mode")<0 && slot(NVS_NAMESPACE,"router_elig")<0);
+ fail_power_once=true;
+ assert(esp_br_settings_management_set(mixed,result,errors)!=ESP_OK && !fail_power_once);
+ assert(slot("br","net_mode")<0 && slot("br","wifi_power")<0 && slot(NVS_NAMESPACE,"router_elig")<0);
+ s_instance=(otInstance*)1; s_lock_available=false;
+ assert(esp_br_settings_management_set(mixed,result,errors)!=ESP_OK);
+ assert(slot("br","net_mode")<0 && slot("br","wifi_power")<0 && slot(NVS_NAMESPACE,"router_elig")<0);
+ s_instance=NULL;
+ cJSON_Delete(mixed); cJSON_Delete(result); cJSON_Delete(errors);
+ result=cJSON_CreateObject(); errors=cJSON_CreateObject();
+ cJSON *update = cJSON_Parse("{\"wifi_power\":\"balanced\"}");
+ assert(update_device_settings(update,result,errors,false)==ESP_OK && slot("br","wifi_power")<0);
+ assert(update_device_settings(update,result,errors,true)==ESP_OK);
+ assert(!strcmp(cJSON_GetObjectItemCaseSensitive(result,"device.wifi_power")->valuestring,"restart_required"));
+ cJSON *description=cJSON_CreateArray();
+ assert(describe_device_settings(description)==ESP_OK);
+ cJSON *power=cJSON_GetArrayItem(description,2);
+ assert(!strcmp(cJSON_GetObjectItemCaseSensitive(power,"configured")->valuestring,"balanced"));
+ assert(!strcmp(cJSON_GetObjectItemCaseSensitive(power,"value")->valuestring,"latency"));
+ cJSON_Delete(description); cJSON_Delete(update);
+ cJSON *backup=cJSON_CreateObject();
+ assert(dongle_m_settings_backup(backup)==ESP_OK);
+ assert(!strcmp(cJSON_GetObjectItemCaseSensitive(backup,"wifi_power")->valuestring,"balanced"));
+ update=cJSON_Parse("{\"netmode\":\"wifi\",\"wifi_power\":\"bad\"}");
+ assert(update_device_settings(update,result,errors,true)==ESP_ERR_INVALID_ARG);
+ assert(dongle_m_settings_restore(update,errors,true)==ESP_ERR_INVALID_ARG);
+ assert(slot("br","net_mode")<0); cJSON_Delete(update);
+ update=cJSON_Parse("{\"wifi_power\":null}");
+ assert(update_device_settings(update,result,errors,true)==ESP_OK && slot("br","wifi_power")<0);
+ assert(dongle_m_settings_restore(backup,errors,true)==ESP_OK);
+ const char *saved=NULL;
+ assert(read_wifi_power(&saved)==ESP_OK && saved && !strcmp(saved,"balanced"));
+ cJSON_Delete(backup); cJSON_Delete(update); cJSON_Delete(result); cJSON_Delete(errors);
  const char *dev="{\"format\":\"dongle-m-backup\",\"version\":1,\"sections\":{\"device\":{\"netmode\":\"auto\",\"hostname\":\"dongle-m\"}}}";
  const char *adv="{\"format\":\"dongle-m-backup\",\"version\":1,\"sections\":{\"advanced_thread\":{\"router_eligible\":true}}}";
  const char *wifi="{\"format\":\"dongle-m-backup\",\"version\":1,\"sections\":{\"wifi\":{\"included\":true,\"ssid\":\"ThreadNet\",\"password\":\"not-a-real-secret\"}}}";
+ run_case("pre-power backup resets the override",dev,false,"applied"); assert(slot("br","wifi_power")<0);
+ memset(nvs,0,sizeof(nvs)); memset(namespaces,0,sizeof(namespaces)); memset(handle_namespaces,0,sizeof(handle_namespaces)); s_settings_loaded=false;
  run_case("device with no prior keys",dev,false,"applied"); memset(nvs,0,sizeof(nvs)); memset(namespaces,0,sizeof(namespaces)); memset(handle_namespaces,0,sizeof(handle_namespaces)); s_settings_loaded=false;
  run_case("advanced settings with missing namespace",adv,false,"applied"); assert(slot(NVS_NAMESPACE,"router_elig")>=0); memset(nvs,0,sizeof(nvs)); memset(namespaces,0,sizeof(namespaces)); memset(handle_namespaces,0,sizeof(handle_namespaces)); s_settings_loaded=false;
  /* ESP-IDF returns its singleton instance address before esp_openthread_init;
@@ -213,9 +266,10 @@ int main(void) {
  fail_readonly_namespace="br"; assert_snapshot_error(device_only,"device"); fail_readonly_namespace=NULL; assert(slot("br","net_mode")<0);
  run_case("wifi with missing namespace",wifi,false,"applied"); assert(slot("wifi_config","ssid")>=0&&slot("wifi_config","password")>=0); memset(nvs,0,sizeof(nvs)); s_settings_loaded=false;
  fail_wifi_password_once=true; run_case("wifi rollback retains absent old keys",wifi,false,"failed_rolled_back"); assert(slot("wifi_config","ssid")<0&&slot("wifi_config","password")<0); memset(nvs,0,sizeof(nvs)); s_settings_loaded=false;
- const char *stage1="{\"format\":\"dongle-m-backup\",\"version\":1,\"sections\":{\"device\":{\"netmode\":\"wifi\",\"hostname\":\"mesh-node\"},\"advanced_thread\":{\"router_eligible\":true},\"wifi\":{\"included\":true,\"ssid\":\"ThreadNet\",\"password\":\"not-a-real-secret\"},\"active_thread_dataset\":{\"included\":false}}}";
+ const char *stage1="{\"format\":\"dongle-m-backup\",\"version\":1,\"sections\":{\"device\":{\"netmode\":\"wifi\",\"hostname\":\"mesh-node\",\"wifi_power\":\"balanced\"},\"advanced_thread\":{\"router_eligible\":true},\"wifi\":{\"included\":true,\"ssid\":\"ThreadNet\",\"password\":\"not-a-real-secret\"},\"active_thread_dataset\":{\"included\":false}}}";
  memset(nvs,0,sizeof(nvs)); memset(namespaces,0,sizeof(namespaces)); memset(handle_namespaces,0,sizeof(handle_namespaces)); memset(s_has_override,0,sizeof(s_has_override)); s_settings_loaded=false;
  fail_wifi_password_once=true; run_case("Stage 1 rollback preserves absent device, advanced and Wi-Fi keys",stage1,false,"failed_rolled_back");
+ assert(slot("br","wifi_power")<0);
  assert(slot("br","net_mode")<0&&slot("br","hostname")<0&&slot(NVS_NAMESPACE,"router_elig")<0&&slot("wifi_config","ssid")<0&&slot("wifi_config","password")<0);
  memset(nvs,0,sizeof(nvs)); memset(namespaces,0,sizeof(namespaces)); memset(handle_namespaces,0,sizeof(handle_namespaces)); memset(s_has_override,0,sizeof(s_has_override)); s_settings_loaded=false;
  run_case("all non-dataset Stage 1 sections under provisioning SoftAP",stage1,false,"applied"); assert(slot("br","net_mode")>=0&&slot("br","hostname")>=0&&slot(NVS_NAMESPACE,"router_elig")>=0&&slot("wifi_config","ssid")>=0);
@@ -245,12 +299,23 @@ int main(void) {
 
 board_functions = [
     "static dongle_m_netmode_t default_netmode(",
+    "static const char *default_wifi_power(",
+    "static bool wifi_power_valid(",
+    "static esp_err_t read_wifi_power(",
+    "static esp_err_t store_wifi_power(",
+    "static esp_err_t export_wifi_power(",
     "static bool hostname_valid(const char *hostname)\n{",
     "static esp_err_t stored_netmode_read(",
     "static esp_err_t stored_hostname_read(",
     "static esp_err_t store_netmode(",
     "static esp_err_t reset_netmode(",
     "static esp_err_t store_hostname(",
+    "static dongle_m_netmode_t stored_netmode(",
+    "static bool stored_hostname(",
+    "static void add_device_setting(",
+    "static esp_err_t describe_device_settings(",
+    "static esp_err_t update_device_settings(",
+    "esp_err_t dongle_m_settings_backup(cJSON *section)\n{",
     "esp_err_t dongle_m_settings_snapshot(cJSON *section)\n{",
     "esp_err_t dongle_m_settings_restore(const cJSON *section, cJSON *warnings, bool apply)\n{",
 ]
@@ -279,7 +344,8 @@ def main():
 
     if args.generate_usb_service:
         usb_functions = [signature for signature in functions
-                         if signature != "esp_err_t esp_br_settings_management_restore_readiness("]
+                         if signature not in ("esp_err_t esp_br_settings_management_restore_readiness(",
+                                              "esp_err_t esp_br_settings_management_set(")]
         usb_functions_text = "\n\n".join(extract(sig) for sig in usb_functions) + "\n\n" + board_text
         args.generate_usb_service.write_text(preamble + "\n#define esp_br_settings_management_restore_json test_actual_restore_json\n" + usb_functions_text + "\n" + usb_adapter)
         return

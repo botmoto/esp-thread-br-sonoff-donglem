@@ -17,6 +17,17 @@
         .setting-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
         .setting-row .form-input { width: 100%; }
         .setting-changed .form-input, .setting-changed select { border-color: var(--primary); }
+        .setting-meta, #groups .form-hint { color: var(--text-light); overflow-wrap: anywhere; }
+        .setting-error { color: #ae2131; font-size: 13px; }
+        .setting-row [aria-invalid="true"] { border-color: #ae2131; }
+        #settingsEditor { scroll-margin-top: 80px; }
+        .section, .section-title, .setting-row { scroll-margin: 80px 0 110px; }
+        .filter-controls, .setting-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+        #settingsFilter { flex: 1 1 240px; min-width: 0; }
+        .setting-links a, #pendingBar a { color: #854900; text-decoration: underline; }
+        #pendingBar { padding: 12px; font-size: 14px; }
+        #pendingBar.editing { position: sticky; z-index: 5; bottom: 8px; border: 1px solid var(--primary); }
+        #settingsEditor :focus-visible { outline: 2px solid #854900; outline-offset: 2px; }
         .hidden { display: none !important; }
         .modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center;
                           justify-content: center; padding: 16px; background: rgba(0,0,0,.55); }
@@ -27,7 +38,17 @@
         .backup-option { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; }
         .restore-choice.unavailable, .backup-option.unavailable { opacity: .55; }
         .dataset-value { font-family: monospace; word-break: break-all; }
-        @media (max-width: 700px) { .setting-row { grid-template-columns: 1fr; } }
+        @media (max-width: 940px) {
+            .section, .section-title, #settingsEditor, .setting-row { scroll-margin-top: 190px; }
+        }
+        @media (max-width: 700px) {
+            .setting-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+            .setting-row > div:first-child { grid-column: 1 / -1; }
+            #settingsEditor input, #settingsEditor select { font-size: 16px; }
+            #settingsEditor .btn { min-height: 36px; }
+            #pendingBar .btn { padding: 6px 12px; }
+            .card { min-width: 0; }
+        }
     </style>
 </head>
 <body>
@@ -38,9 +59,38 @@
         upgrades and are applied immediately unless marked otherwise. Empty a field or use Reset to return to the
         firmware default.</p>
 
-    <div id="groups"><div class="text-center"><div class="spinner" style="width:24px;height:24px;margin:8px auto"></div></div></div>
+    <div id="settingsEditor">
+        <div class="card section">
+            <label class="form-label" for="settingsFilter">Find a setting</label>
+            <div class="filter-controls">
+                <input class="form-input" id="settingsFilter" type="search" autocomplete="off"
+                       placeholder="Name, key, group or description" oninput="filterSettings()">
+                <label class="form-check"><input id="pendingOnly" type="checkbox" onchange="filterSettings()"> Pending only</label>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="clearFilters()">Clear filters</button>
+            </div>
+            <div id="filterState" class="info-label mt-8" role="status"></div>
+            <nav aria-label="Jump to settings" class="setting-links mt-8">
+                <span class="setting-links" id="groupLinks"></span>
+                <a href="#datasetSection">Thread dataset</a>
+                <a href="#wifiSection">Wi-Fi configuration</a>
+                <a href="#backupSection">Backup &amp; Restore</a>
+            </nav>
+        </div>
+        <div id="groups"><div class="text-center"><div class="spinner" style="width:24px;height:24px;margin:8px auto"></div></div></div>
+        <div class="card flex-between section" id="pendingBar">
+            <div class="filter-controls">
+                <strong id="pendingCount" role="status">0 pending</strong>
+                <a href="#settingsEditor">Filters</a>
+            </div>
+            <div class="filter-controls">
+                <button type="button" class="btn btn-secondary" id="discardBtn" onclick="discardEdits()" disabled>Discard edits</button>
+                <button type="button" class="btn btn-primary" id="saveBtn" onclick="saveChanges()" aria-describedby="pendingCount" disabled>Save changes</button>
+            </div>
+        </div>
+        <div class="section"><button type="button" class="btn btn-secondary" onclick="resetAll()">Reset all to defaults</button></div>
+    </div>
 
-    <div class="card section">
+    <div class="card section" id="datasetSection">
         <div class="card-header">Active Thread dataset</div>
         <p class="form-hint">Network name and radio identifiers are shown without retrieving the complete sensitive
             dataset. Retrieve, reveal or replace the dataset only when needed.</p>
@@ -62,7 +112,7 @@
         <span class="form-hint" id="datasetStatus"></span>
     </div>
 
-    <div class="card section">
+    <div class="card section" id="wifiSection">
         <div class="card-header">Wi-Fi configuration</div>
         <p class="form-hint">The password is never displayed. Leave it blank to keep the saved password; use the
             explicit clear option to remove it. Changes take effect after reboot.</p>
@@ -82,12 +132,7 @@
         <span class="form-hint" id="wifiStatus"></span>
     </div>
 
-    <div class="flex-between section">
-        <button type="button" class="btn btn-secondary" onclick="resetAll()">Reset all to defaults</button>
-        <button type="button" class="btn btn-primary" id="saveBtn" onclick="saveChanges()">Save changes</button>
-    </div>
-
-    <h2 class="section-title">Backup &amp; Restore</h2>
+    <h2 class="section-title" id="backupSection">Backup &amp; Restore</h2>
     <div class="grid grid-2 section">
         <div class="card">
             <div class="card-header">Backup</div>
@@ -105,7 +150,7 @@
             </div>
             <div class="form-group form-check hidden restore-choice" id="restoreChoices">
                 <input type="checkbox" id="restoreDevice" disabled>
-                <label for="restoreDevice">Device settings (backbone and hostname)</label>
+                <label for="restoreDevice">Device settings (backbone, hostname and Wi-Fi power)</label>
             </div>
             <div class="form-group form-check hidden restore-choice" id="restoreDatasetChoice">
                 <input type="checkbox" id="restoreDataset" disabled>
@@ -153,7 +198,7 @@ function inputHtml(s, i) {
     var id = 'set-' + i;
     if (s.type === 'bool' || s.type === 'enum') {
         var opts = s.type === 'bool' ? ['true', 'false'] : s.options;
-        var html = '<select class="form-input" id="' + id + '" onchange="markChanged(' + i + ')">';
+        var html = '<select class="form-input" id="' + id + '" onchange="filterSettings()">';
         html += '<option value=""' + (v === '' ? ' selected' : '') + '>Default (' + escapeHtml(valueText(s, s['default'])) + ')</option>';
         for (var j = 0; j < opts.length; j++) {
             var label = s.type === 'bool' ? (opts[j] === 'true' ? 'on' : 'off') : opts[j];
@@ -163,22 +208,29 @@ function inputHtml(s, i) {
         return html + '</select>';
     }
     if (s.type === 'string') return '<input class="form-input" type="text" id="' + id + '" maxlength="32" value="' + escapeHtml(v) +
-        '" placeholder="Default (' + escapeHtml(valueText(s, s['default'])) + ')" oninput="markChanged(' + i + ')">';
+        '" placeholder="Default (' + escapeHtml(valueText(s, s['default'])) + ')" oninput="filterSettings(this)" onchange="filterSettings()">';
     return '<input class="form-input" type="number" id="' + id + '" min="' + s.min + '" max="' + s.max +
         '" step="1" value="' + escapeHtml(v) + '" placeholder="Default (' + escapeHtml(valueText(s, s['default'])) +
-        ')" oninput="markChanged(' + i + ')">';
+        ')" oninput="filterSettings(this)" onchange="filterSettings()">';
 }
 
-function render(list) {
+function render(list, resetKey) {
+    // A single reset or a refresh after restore must not discard unrelated edits.
+    var drafts = new Map();
+    if (resetKey !== undefined) settings.forEach(function(s, i) {
+        if (s.key !== resetKey && document.getElementById('row-' + i).classList.contains('setting-changed'))
+            drafts.set(s.key, document.getElementById('set-' + i));
+    });
     settings = list;
-    var groups = {}, order = [];
+    var groups = Object.create(null), order = [];
     for (var i = 0; i < list.length; i++) {
         if (!groups[list[i].group]) { groups[list[i].group] = []; order.push(list[i].group); }
         groups[list[i].group].push(i);
     }
-    var html = '';
+    var html = '', links = '';
     for (var g = 0; g < order.length; g++) {
-        html += '<div class="card section"><div class="card-header">' + escapeHtml(order[g]) + '</div>';
+        links += '<a href="#group-' + g + '">' + escapeHtml(order[g]) + '</a>';
+        html += '<div class="card section" id="group-' + g + '"><h2 class="card-header">' + escapeHtml(order[g]) + '</h2>';
         var idx = groups[order[g]];
         for (var k = 0; k < idx.length; k++) {
             var i = idx[k], s = list[i];
@@ -187,28 +239,88 @@ function render(list) {
             if (s.requires_restart) badges += ' <span class="badge badge-warning">restart</span>';
             if (s.apply_error) badges += ' <span class="badge badge-danger">' + escapeHtml(s.apply_error) + '</span>';
             html += '<div class="setting-row" id="row-' + i + '"><div>' +
-                '<div class="form-label">' + escapeHtml(s.label) + badges + '</div>' +
+                '<label class="form-label" for="set-' + i + '">' + escapeHtml(s.label) + badges + '</label>' +
                 '<div class="form-hint">' + escapeHtml(s.description) + '</div>' +
                 '<div class="setting-meta"><code>' + escapeHtml(s.key) + '</code> · current: ' +
                 escapeHtml(valueText(s, s.value)) + ' · default: ' + escapeHtml(valueText(s, s['default'])) +
                 (s.type === 'int' ? ' · range ' + s.min + '…' + s.max : '') + '</div></div>' +
-                '<div>' + inputHtml(s, i) + '</div>' +
-                '<div><button type="button" class="btn btn-secondary btn-sm" onclick="resetOne(' + i + ')"' +
+                '<div>' + inputHtml(s, i) + '<div class="setting-error" id="error-' + i + '"></div></div>' +
+                '<div><button type="button" class="btn btn-secondary btn-sm" aria-label="Reset ' + escapeHtml(s.label) +
+                '" onclick="resetOne(' + i + ')"' +
                 (s.configured === null ? ' disabled' : '') + '>Reset</button></div></div>';
         }
         html += '</div>';
     }
     document.getElementById('groups').innerHTML = html;
+    document.getElementById('groupLinks').innerHTML = links;
+    list.forEach(function(s, i) {
+        var field = document.getElementById('set-' + i), draft = drafts.get(s.key);
+        if (draft && draft.id === field.id) field.replaceWith(draft);
+        else if (draft) field.value = draft.value;
+        document.getElementById('set-' + i).setAttribute('aria-describedby', 'error-' + i);
+    });
+    filterSettings();
 }
 
-function markChanged(i) {
-    document.getElementById('row-' + i).classList.add('setting-changed');
+function clearFilters() {
+    document.getElementById('settingsFilter').value = '';
+    document.getElementById('pendingOnly').checked = false;
+    filterSettings();
+}
+
+function warnBeforeLeave(event) {
+    event.preventDefault();
+    event.returnValue = true;
+}
+
+function filterSettings(editing) {
+    var terms = document.getElementById('settingsFilter').value.toLowerCase().trim().split(/\s+/);
+    var only = document.getElementById('pendingOnly').checked;
+    var shown = 0, pending = 0, hidden = 0, invalid = 0;
+    settings.forEach(function(s, i) {
+        var row = document.getElementById('row-' + i), input = document.getElementById('set-' + i);
+        var value = readInput(s, i), error = '';
+        if (s.type === 'int' && (!input.validity.valid || (value !== null && !Number.isInteger(value))))
+            error = 'Enter a whole number from ' + s.min + ' to ' + s.max + '.';
+        if (s.key === 'device.hostname' && value !== null && !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(value))
+            error = 'Use 1–32 lowercase letters or digits. Hyphens are allowed between them.';
+        input.setAttribute('aria-invalid', String(!!error));
+        document.getElementById('error-' + i).textContent = error;
+        var changed = !!error || value !== s.configured;
+        row.classList.toggle('setting-changed', changed);
+        var text = [s.label, s.key, s.group, s.description].join(' ').toLowerCase();
+        // Keep a field in view while the user types through its original value.
+        var visible = (!only || changed || editing === input) && terms.every(function(term) { return text.includes(term); });
+        row.classList.toggle('hidden', !visible);
+        if (visible) shown++;
+        if (error) invalid++;
+        if (changed) { pending++; if (!visible) hidden++; }
+    });
+    document.querySelectorAll('#groups .card').forEach(function(card, i) {
+        var empty = !card.querySelector('.setting-row:not(.hidden)');
+        card.classList.toggle('hidden', empty);
+        document.getElementById('groupLinks').children[i].classList.toggle('hidden', empty);
+    });
+    document.getElementById('filterState').textContent = shown ? shown + ' of ' + settings.length + ' settings shown' :
+        'No matching settings. Clear filters to see all settings.';
+    document.getElementById('pendingCount').textContent = pending + ' pending' + (hidden ? ' · ' + hidden + ' hidden' : '') +
+        (invalid ? ' · ' + invalid + ' invalid' : '');
+    document.getElementById('pendingBar').classList.toggle('editing', !!pending);
+    document.getElementById('saveBtn').disabled = document.getElementById('discardBtn').disabled = !pending;
+    if (pending) window.addEventListener('beforeunload', warnBeforeLeave);
+    else window.removeEventListener('beforeunload', warnBeforeLeave);
+}
+
+function discardEdits() {
+    askModal('Discard edits', '<p>Discard all pending settings edits, including hidden ones? Saved values will stay unchanged.</p>', false).then(function(ok) {
+        if (ok) render(settings);
+    });
 }
 
 function load() {
     apiGet('/br/settings').then(function(data) {
         if (data.error !== 0 || !data.result) { showToast(data.message || 'Failed to load settings', 'error'); return; }
-        render(data.result.settings);
+        render(data.result.settings, null);
     }).catch(function() { showToast('Connection error', 'error'); });
 }
 
@@ -218,10 +330,10 @@ function readInput(s, i) {
     if (s.type === 'bool') return raw === 'true';
     if (s.type === 'enum') return raw;
     if (s.type === 'string') return raw;
-    return parseInt(raw, 10);
+    return Number(raw);
 }
 
-function handleResult(data, okMsg) {
+function handleResult(data, okMsg, resetKey) {
     if (data.error !== 0) {
         var details = data.result ? Object.keys(data.result).map(function(k) { return k + ': ' + data.result[k]; }).join(', ') : '';
         showToast((data.message || 'Failed') + (details ? ' (' + details + ')' : ''), 'error');
@@ -233,31 +345,48 @@ function handleResult(data, okMsg) {
     if (failed.length) showToast('Saved, but not applied: ' + failed.join(', '), 'error');
     else if (restart.length) showToast(okMsg + ' — takes effect after restart: ' + restart.join(', '), 'info');
     else showToast(okMsg, 'success');
-    render(data.result.settings);
+    render(data.result.settings, resetKey);
+}
+
+function postSettings(path, body, message, resetKey) {
+    var editor = document.getElementById('settingsEditor');
+    editor.inert = true;
+    apiPost(path, body).then(function(d) { handleResult(d, message, resetKey); })
+        .catch(function() { showToast('Connection error', 'error'); })
+        .finally(function() { editor.inert = false; });
 }
 
 function saveChanges() {
-    var body = {}, count = 0;
+    filterSettings();
+    var invalid = document.querySelector('#groups [aria-invalid="true"]');
+    if (invalid) {
+        clearFilters();
+        invalid.focus();
+        invalid.scrollIntoView({block: 'center'});
+        showToast('Correct the highlighted settings before saving.', 'error');
+        return;
+    }
+    var body = Object.create(null), count = 0;
     for (var i = 0; i < settings.length; i++) {
         if (!document.getElementById('row-' + i).classList.contains('setting-changed')) continue;
         body[settings[i].key] = readInput(settings[i], i);
         count++;
     }
     if (!count) { showToast('No changes', 'info'); return; }
-    apiPost('/br/settings', body).then(function(d) { handleResult(d, 'Settings saved'); })
-        .catch(function() { showToast('Connection error', 'error'); });
+    postSettings('/br/settings', body, 'Settings saved');
 }
 
 function resetOne(i) {
-    apiPost('/br/settings/reset', {keys: [settings[i].key]}).then(function(d) { handleResult(d, 'Reset to default'); })
-        .catch(function() { showToast('Connection error', 'error'); });
+    postSettings('/br/settings/reset', {keys: [settings[i].key]}, 'Reset to default', settings[i].key);
 }
 
 function resetAll() {
-    askModal('Reset settings', '<p>Reset all advanced Thread settings, backbone selection and hostname to their firmware defaults. Wi-Fi and the Active Dataset are not changed.</p>', false).then(function(ok) {
+    var power = settings.some(function(s) { return s.key === 'device.wifi_power'; });
+    var fields = power ? 'backbone selection, hostname and Wi-Fi power mode' : 'backbone selection and hostname';
+    askModal('Reset settings', '<p>Reset all advanced Thread settings, ' + fields +
+        ' to their firmware defaults. Wi-Fi credentials and the Active Dataset stay unchanged.</p>', false).then(function(ok) {
         if (!ok) return;
-        apiPost('/br/settings/reset', {}).then(function(d) { handleResult(d, 'All settings reset'); })
-            .catch(function() { showToast('Connection error', 'error'); });
+        postSettings('/br/settings/reset', {}, 'All settings reset');
     });
 }
 

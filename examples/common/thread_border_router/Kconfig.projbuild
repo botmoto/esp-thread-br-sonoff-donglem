@@ -131,9 +131,9 @@ menu "ESP Thread Border Router Example"
                 depends on EXAMPLE_CONNECT_WIFI
                 default n
                 help
-                    Disable modem sleep when the Dongle-M connects to Wi-Fi.
-                    This can reduce receive delays at the cost of higher power
-                    use. Leave disabled to keep the Wi-Fi driver's default.
+                    Choose the station default when no device.wifi_power
+                    override is saved. Enable for lower latency, or disable
+                    to use minimum modem sleep between DTIM beacons.
             config ESP_BR_DONGLE_M_WIFI_FAIL_THRESHOLD
                 int "Dongle-M Wi-Fi failure threshold"
                 default 5
@@ -174,6 +174,13 @@ menu "ESP Thread Border Router Example"
                     mDNS hostname used until one is set with the "dongle hostname"
                     console command, which is stored in NVS. A hostname other than
                     esp-ot-br is also used as DHCP hostname.
+            config ESP_BR_DONGLE_M_LED_BRIGHTNESS
+                int "Dongle-M steady status LED duty (%)"
+                default 100
+                range 1 100
+                help
+                    Scale only the steady backbone colour. Boot, Thread pulses,
+                    radio programming and fault indicators stay at full duty.
             config ESP_BR_DONGLE_M_LED_PULSE_INTERVAL_MS
                 int "Dongle-M LED pulse interval (ms)"
                 default 2000

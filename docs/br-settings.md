@@ -94,11 +94,21 @@ and CCA threshold are intentionally absent from this writable service and are on
 
 ### Device settings
 
-The same catalogue includes the board-owned device.netmode and device.hostname entries.
-device.netmode accepts auto, ethernet or wifi; device.hostname accepts one lowercase DNS label
-of up to 32 characters. Both are persisted in the existing br NVS namespace and marked
-requires_restart; hostname mDNS application is attempted immediately. Device updates are
-validated before any advanced setting is written, and persistence failures attempt rollback.
+On the Dongle-M the board stores the following device settings in the `br`
+NVS namespace. The UI flags all three for restart. It also tries to update
+the mDNS hostname immediately.
+
+| Key | Values |
+| --- | --- |
+| `device.netmode` | `auto`, `ethernet` or `wifi` |
+| `device.hostname` | One lowercase DNS label of up to 32 characters |
+| `device.wifi_power` | [`latency` or `balanced`](wifi-latency.md) |
+
+Resetting Wi-Fi power clears its override and leaves credentials intact.
+Restoring the device section of an older backup without `wifi_power` also
+resets this override. A mixed device and Thread update saves the prior
+board settings so a failed Thread update can restore the original overrides.
+
 The device entries remain available through GET /br/settings and the serial dongle get/set/reset
 commands even when the Thread instance is not running.
 
@@ -202,7 +212,7 @@ the Web UI; absent or excluded sections are retained.
   stopped, the dataset is written and Thread is restarted if it was running. No reboot
   is needed. An identical dataset is reported as `unchanged`.
 
-`result.device` is `applied_after_reboot`, `failed` or `skipped`; backbone mode and hostname remain
+`result.device` is `applied_after_reboot`, `failed` or `skipped`; backbone mode, hostname and Wi-Fi power remain
 stored in the existing `br` namespace. `result.dataset` is `applied`, `unchanged`, `skipped` or an
 OpenThread error.
 `result.wifi` is `applied_after_reboot`, `failed` or `skipped`; Wi-Fi changes use the existing
