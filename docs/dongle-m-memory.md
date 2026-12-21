@@ -55,3 +55,22 @@ not establish packet loss. Avoid sharing a full status dump with device IDs.
 
 To return to the original memory policy, rebuild in a new directory without
 `--psram`. Changing source does not change firmware already on a device.
+
+## Optional second test with 128 message buffers
+
+Start with 65. If the pool repeatedly reaches capacity and messages are
+being dropped, compare a second build with only the pool size changed.
+
+```sh
+python3 tools/release/build_dongle_m.py --psram --thread-buffers 128 \
+  --build-dir examples/basic_thread_border_router/build-sonoff-dongle-m-128
+```
+
+Use **Radio → Refresh memory only** or [`GET /br/memory`](br-settings.md#status)
+to check PSRAM and the number of free, total and peak-used message buffers.
+If PSRAM is missing, [ESP-IDF v5.5.6 limits the pool to 65](https://github.com/espressif/esp-idf/blob/v5.5.6/components/openthread/src/port/esp_openthread_messagepool.c#L28-L44).
+The page accounts for that fallback. The serial `bufferinfo` total can still
+show the configured pool size. Check this assumption when updating ESP-IDF.
+
+Omit `--thread-buffers 128` to keep PSRAM with the original pool size.
+Omit both options for the standard memory policy.

@@ -54,6 +54,17 @@ class DongleMSdkconfigValidationTests(unittest.TestCase):
         failures = VALIDATOR.validate_sdkconfig(self.path)
         self.assertIn("CONFIG_OPENTHREAD_RADIO_TREL: expected y, got n", failures)
 
+    def test_larger_pool_must_be_requested_and_verified_with_psram(self):
+        self.write_valid_config()
+        self.assertTrue(VALIDATOR.validate_sdkconfig(self.path, thread_buffers=128))
+        overlay = ROOT / "examples/basic_thread_border_router/sdkconfig.defaults.sonoff_dongle_m.psram"
+        self.path.write_text(self.path.read_text() + overlay.read_text())
+        self.assertTrue(VALIDATOR.validate_sdkconfig(self.path, psram=True, thread_buffers=128))
+        with self.path.open("a") as stream:
+            stream.write("CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS=128\n")
+        self.assertTrue(VALIDATOR.validate_sdkconfig(self.path, psram=True))
+        self.assertEqual(VALIDATOR.validate_sdkconfig(self.path, psram=True, thread_buffers=128), [])
+
     def test_rejects_enabled_upstream_web_start(self):
         self.write_valid_config()
         with self.path.open("a", encoding="utf-8") as stream:

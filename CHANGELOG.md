@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+The PSRAM build also offers a separate [128-buffer experiment](docs/dongle-m-memory.md#optional-second-test-with-128-message-buffers). The default stays at 65.
+
 ### Changed
 
 - Full Radio status responses reuse one output buffer and stop cleanly when a snapshot cannot be completed.

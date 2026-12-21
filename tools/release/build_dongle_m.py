@@ -24,9 +24,13 @@ def main() -> int:
     parser.add_argument("--project-ver", help="optional official PROJECT_VER override")
     parser.add_argument("--psram", action="store_true",
                         help="use onboard PSRAM on the ESP32-D0WDR2-V3 Dongle-M")
+    parser.add_argument("--thread-buffers", type=int, choices=(65, 128), default=65,
+                        help="keep 65 buffers or try 128 with --psram")
     parser.add_argument("--fault-injection", action="store_true",
                         help="private validation build; enables test-only RCP fault injection")
     args = parser.parse_args()
+    if args.thread_buffers != 65 and not args.psram:
+        parser.error("the larger Thread buffer pool requires --psram")
 
     build_dir = args.build_dir.resolve()
     effective_sdkconfig = build_dir / "sdkconfig.dongle_m"
@@ -49,6 +53,10 @@ def main() -> int:
     defaults = [DEFAULTS]
     if args.psram:
         defaults.append(PSRAM_DEFAULTS)
+        if args.thread_buffers != 65:
+            override = build_dir / "sdkconfig.thread-buffers"
+            override.write_text(f"CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS={args.thread_buffers}\n", encoding="utf-8")
+            defaults.append(override)
     if args.fault_injection:
         defaults.append(FAULT_DEFAULTS)
     command.extend([
@@ -63,7 +71,7 @@ def main() -> int:
     subprocess.run(command, cwd=PROJECT, check=True, env=os.environ.copy())
     validator_command = [sys.executable, str(VALIDATOR), str(effective_sdkconfig)]
     if args.psram:
-        validator_command.append("--psram")
+        validator_command.extend(["--psram", "--thread-buffers", str(args.thread_buffers)])
     if args.fault_injection:
         validator_command.append("--fault-injection")
     subprocess.run(validator_command, check=True)

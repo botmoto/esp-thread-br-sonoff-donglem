@@ -2077,6 +2077,7 @@ static esp_err_t memory_get_handler(httpd_req_t *req)
     multi_heap_info_t internal, psram;
     heap_caps_get_info(&internal, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     heap_caps_get_info(&psram, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t psram_size = heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
     char buffers[80] = "null";
     otInstance *ins = esp_openthread_get_instance();
@@ -2086,6 +2087,13 @@ static esp_err_t memory_get_handler(httpd_req_t *req)
         otMessageGetBufferInfo(ins, &info);
         esp_openthread_lock_release();
         if (info.mTotalBuffers != UINT16_MAX && info.mFreeBuffers != UINT16_MAX) {
+#if CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT && CONFIG_OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM
+            // IDF v5.5.6 caps the pool at 65 without PSRAM, but the OpenThread
+            // total reports the build setting. Show the usable capacity here.
+            if (!psram_size && info.mTotalBuffers > 65) {
+                info.mTotalBuffers = 65;
+            }
+#endif
             snprintf(buffers, sizeof(buffers), "{\"total\":%u,\"free\":%u,\"max_used\":%u}",
                      (unsigned)info.mTotalBuffers, (unsigned)info.mFreeBuffers, (unsigned)info.mMaxUsedBuffers);
         }
@@ -2099,8 +2107,7 @@ static esp_err_t memory_get_handler(httpd_req_t *req)
                           "\"buffers\":%s},\"message\":\"Memory: Success\"}",
                           (unsigned)internal.total_free_bytes, (unsigned)internal.largest_free_block,
                           (unsigned)internal.minimum_free_bytes,
-                          (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
-                          (unsigned)psram.total_free_bytes,
+                          (unsigned)psram_size, (unsigned)psram.total_free_bytes,
                           (unsigned)psram.largest_free_block, (unsigned)psram.minimum_free_bytes, buffers);
     if (length < 0 || (size_t)length >= sizeof(body)) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Memory report too large");

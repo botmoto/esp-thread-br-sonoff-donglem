@@ -36,6 +36,8 @@ static void heap_caps_get_info(multi_heap_info_t *out, unsigned caps)
 }
 
 #define heap_caps_get_total_size(caps) (external ? UINT32_MAX : 0)
+#define CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT 1
+#define CONFIG_OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM 1
 #define esp_openthread_get_instance() (&instance)
 #define atomic_load_explicit(flag, order) ready
 #define pdMS_TO_TICKS(ms) (ms)
@@ -61,6 +63,10 @@ int main(void)
     assert(memory_get_handler(&request) == 0);
     ready = external = true;
     assert(memory_get_handler(&request) == 0);
+    counters.mTotalBuffers = 128;
+    assert(memory_get_handler(&request) == 0);
+    external = false;
+    assert(memory_get_handler(&request) == 0);
     busy = true;
     assert(memory_get_handler(&request) == 0);
     busy = false;
@@ -82,7 +88,9 @@ class MemoryStatusTests(unittest.TestCase):
             subprocess.run([*cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-x", "c", "-", "-o", binary],
                            input=STUBS + handler + CASES, text=True, check=True)
             responses = subprocess.check_output([binary], text=True).splitlines()
-        off, online, busy, unknown = [json.loads(line)["result"] for line in responses]
+        off, online, larger, fallback, busy, unknown = [json.loads(line)["result"] for line in responses]
+        self.assertEqual(larger["buffers"]["total"], 128)
+        self.assertEqual(fallback["buffers"]["total"], 65)
         self.assertEqual(off["internal"], {"free": 27396, "largest": 7680, "minimum": 40})
         self.assertEqual(off["psram"]["size"], 0)
         self.assertEqual(online["psram"]["free"], 2**32 - 1)

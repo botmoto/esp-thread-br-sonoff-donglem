@@ -75,14 +75,20 @@ def parse_sdkconfig(path: Path) -> dict[str, str]:
     return values
 
 
-def validate_sdkconfig(path: Path, fault_injection: bool = False, psram: bool = False) -> list[str]:
+def validate_sdkconfig(path: Path, fault_injection: bool = False, psram: bool = False,
+                       thread_buffers: int = 65) -> list[str]:
     if not path.is_file():
         return [f"missing effective SDK configuration: {path}"]
     values = parse_sdkconfig(path)
     failures = []
     if not psram and values.get("CONFIG_SPIRAM") == "y":
         failures.append("CONFIG_SPIRAM: the standard build must not enable PSRAM without --psram")
-    required = REQUIRED_VALUES | PSRAM_VALUES if psram else REQUIRED_VALUES
+    required = REQUIRED_VALUES.copy()
+    if psram:
+        required.update(PSRAM_VALUES)
+        required["CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS"] = str(thread_buffers)
+    elif thread_buffers != 65:
+        failures.append("the larger Thread buffer pool requires --psram")
     for key, expected in required.items():
         actual = values.get(key, "<missing>")
         if actual != expected:
@@ -101,10 +107,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdkconfig", type=Path, help="effective generated SDK configuration")
     parser.add_argument("--psram", action="store_true", help="require the Dongle-M PSRAM profile")
+    parser.add_argument("--thread-buffers", type=int, choices=(65, 128), default=65)
     parser.add_argument("--fault-injection", action="store_true",
                         help="validate the private test-only fault-injection symbol")
     args = parser.parse_args()
-    failures = validate_sdkconfig(args.sdkconfig, args.fault_injection, args.psram)
+    failures = validate_sdkconfig(args.sdkconfig, args.fault_injection, args.psram, args.thread_buffers)
     if failures:
         for failure in failures:
             print(f"error: {failure}")
