@@ -61,6 +61,8 @@ typedef struct {
     /* Exact post-install target declared by the currently validated bundle. */
     const char *expected_version;
     uint32_t expected_baud;
+    /* Private radio trials must never start a new automatic transaction. */
+    bool explicit_install_only;
     /* Performs only the validated bootloader/XMODEM operation.  The manager
      * persists TRANSFER_COMPLETE and owns post-install Spinel verification. */
     esp_err_t (*install)(void *context);

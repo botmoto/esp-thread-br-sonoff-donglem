@@ -282,8 +282,38 @@ static void test_explicit_request_is_a_fresh_transaction(void)
 }
 #endif
 
+static void test_private_radio_requires_an_explicit_request_for_this_image(void)
+{
+    fake_t fake = {.probe_error = ESP_ERR_TIMEOUT, .become_operational_after_install = true};
+    dongle_m_rcp_manager_ops_t ops;
+    dongle_m_rcp_observation_t observation;
+    init_ops(&fake, &ops);
+    ops.explicit_install_only = true;
+    ops.expected_baud = fake.installed_baud = 460800;
+    ops.expected_version = "SL-OPENTHREAD/3.1.2.0_GitHub-fb274efe6";
+    fake.installed_version = "SL-OPENTHREAD/3.1.2.0_GitHub-fb274efe6; EFR32; Dec  4 2026 13:33:23";
+
+    assert(dongle_m_rcp_manager_start(&ops, &observation) == ESP_ERR_TIMEOUT);
+    assert(!fake.installs && !fake.saves);
+    assert(dongle_m_rcp_manager_request_install(&ops) == ESP_OK);
+    fake.record.request = DONGLE_M_RCP_REQUEST_AUTOMATIC;
+    assert(dongle_m_rcp_manager_start(&ops, &observation) != ESP_OK);
+    fake.record.request = DONGLE_M_RCP_REQUEST_EXPLICIT;
+    fake.record.bundle_sha256[0] = 'b';
+    assert(dongle_m_rcp_manager_start(&ops, &observation) == ESP_ERR_INVALID_STATE);
+    assert(!fake.installs && !dongle_m_rcp_manager_is_active());
+
+    assert(dongle_m_rcp_manager_request_install(&ops) == ESP_OK);
+    assert(dongle_m_rcp_manager_start(&ops, &observation) == ESP_OK);
+    assert(fake.installs == 1 && fake.record.phase == DONGLE_M_RCP_TRANSACTION_COMPLETE);
+    fake.become_operational_after_install = false;
+    assert(dongle_m_rcp_manager_start(&ops, &observation) == ESP_ERR_TIMEOUT);
+    assert(fake.installs == 1 && !dongle_m_rcp_manager_is_active());
+}
+
 int main(void)
 {
+    test_private_radio_requires_an_explicit_request_for_this_image();
     test_retains_working_rcps();
     test_explicit_replaces_same_or_newer();
     test_request_needs_no_install_callback();

@@ -186,6 +186,22 @@ esp_err_t dongle_m_rcp_manager_start(const dongle_m_rcp_manager_ops_t *ops,
         goto done;
     }
 
+    /* An interrupted request for another image must not authorize this one.
+     * Keep a completed request spent, including when the next probe fails. */
+    if (ops->explicit_install_only) {
+        if (!interrupted || transaction.phase < DONGLE_M_RCP_TRANSACTION_PENDING ||
+            transaction.request != DONGLE_M_RCP_REQUEST_EXPLICIT) {
+            error = observation->operational ? ESP_OK : probe_error;
+            goto done;
+        }
+        error = validate(ops, sha256);
+        if (error != ESP_OK) goto done;
+        if (strcmp(transaction.bundle_sha256, sha256) != 0) {
+            error = ESP_ERR_INVALID_STATE;
+            goto done;
+        }
+    }
+
     if (observation->operational && installation_attempted) {
         bool match = observation->baud == ops->expected_baud &&
                      post_update_identity_matches(observation->version, ops->expected_version);
@@ -204,8 +220,10 @@ esp_err_t dongle_m_rcp_manager_start(const dongle_m_rcp_manager_ops_t *ops,
         if (!take_radio_ownership()) return ESP_ERR_INVALID_STATE;
         owns_radio = true;
     }
-    error = validate(ops, sha256);
-    if (error != ESP_OK) goto done;
+    if (!ops->explicit_install_only) {
+        error = validate(ops, sha256);
+        if (error != ESP_OK) goto done;
+    }
     if (!transaction_present) {
         new_transaction(&transaction, DONGLE_M_RCP_REQUEST_AUTOMATIC, sha256);
         error = ops->save(ops->context, &transaction);
