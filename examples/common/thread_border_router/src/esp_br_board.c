@@ -50,10 +50,10 @@ void esp_br_board_log_profile(void)
 {
 #if CONFIG_ESP_BR_BOARD_SONOFF_DONGLE_M
     ESP_LOGI(TAG, "Board profile: Sonoff Dongle-M (classic ESP32, 16 MB flash)");
-    ESP_LOGI(TAG, "Stock MG24 RCP: UART%d, host RX GPIO%d, host TX GPIO%d, 8N1, no flow control",
+    ESP_LOGI(TAG, "MG24 RCP: UART%d, host RX GPIO%d, host TX GPIO%d, 8N1, no flow control",
              CONFIG_ESP_BR_RCP_UART_PORT, CONFIG_PIN_TO_RCP_TX, CONFIG_PIN_TO_RCP_RX);
     ESP_LOGI(TAG, "MG24 Spinel baud: probe 115200 first, then 460800 before OpenThread starts");
-    ESP_LOGI(TAG, "MG24 control GPIOs: reset GPIO%d, bootloader GPIO%d (automatic recovery policy enabled)",
+    ESP_LOGI(TAG, "MG24 control GPIOs: reset GPIO%d, bootloader GPIO%d",
              CONFIG_ESP_BR_BOARD_MG24_RESET_GPIO, CONFIG_ESP_BR_BOARD_MG24_CONTROL_GPIO);
     ESP_LOGI(TAG, "Ethernet: IP101GA RMII, PHY addr %d, MDC GPIO%d, MDIO GPIO%d, reset GPIO%d, clock input GPIO%d",
              CONFIG_ESP_BR_BOARD_ETH_PHY_ADDR, CONFIG_ESP_BR_BOARD_ETH_MDC_GPIO,

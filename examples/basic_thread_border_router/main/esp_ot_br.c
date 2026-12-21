@@ -154,6 +154,11 @@ void app_main(void)
 #if CONFIG_ESP_BR_BOARD_SONOFF_DONGLE_M
     uint32_t detected_baud_rate;
     dongle_m_rcp_observation_t rcp_observation;
+#ifdef DONGLE_M_PRIVATE_RADIO
+    ESP_LOGI(TAG, "MG24 installation requires an explicit request for this image");
+#else
+    ESP_LOGI(TAG, "MG24 bundled recovery policy enabled");
+#endif
     esp_err_t probe_error = dongle_m_rcp_startup_run(&rcp_observation);
     if (probe_error != ESP_OK || !rcp_observation.operational) {
         dongle_m_led_start_rcp_fault();
