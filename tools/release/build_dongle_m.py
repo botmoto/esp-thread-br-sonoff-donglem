@@ -17,6 +17,11 @@ FAULT_DEFAULTS = PROJECT / "sdkconfig.defaults.sonoff_dongle_m.fault_injection"
 VALIDATOR = ROOT / "tools" / "release" / "validate_dongle_m_sdkconfig.py"
 
 
+def power_defaults(wifi_power, led_brightness):
+    return (f"CONFIG_ESP_BR_DONGLE_M_WIFI_LOW_LATENCY={'y' if wifi_power == 'latency' else 'n'}\n"
+            f"CONFIG_ESP_BR_DONGLE_M_LED_BRIGHTNESS={led_brightness}\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", required=True, type=Path,
@@ -24,6 +29,10 @@ def main() -> int:
     parser.add_argument("--project-ver", help="optional official PROJECT_VER override")
     parser.add_argument("--next", action="store_true",
                         help="use the isolated pinned Dongle-M development stack")
+    parser.add_argument("--wifi-power", choices=("latency", "balanced"),
+                        help="--next station default without a saved setting (default: latency)")
+    parser.add_argument("--led-brightness", type=int, metavar="PERCENT",
+                        help="--next steady LED duty, 1 to 100 (default: 100)")
     parser.add_argument("--radio", default="bundled",
                         help="private --next target from dongle_m_radios.json, default: bundled")
     parser.add_argument("--psram", action="store_true",
@@ -33,6 +42,10 @@ def main() -> int:
     parser.add_argument("--fault-injection", action="store_true",
                         help="private validation build; enables test-only RCP fault injection")
     args = parser.parse_args()
+    if not args.next and (args.wifi_power is not None or args.led_brightness is not None):
+        parser.error("power overrides require --next")
+    if args.led_brightness is not None and not 1 <= args.led_brightness <= 100:
+        parser.error("--led-brightness must be between 1 and 100")
     if args.thread_buffers != 65 and not args.psram:
         parser.error("the larger Thread buffer pool requires --psram")
 
@@ -80,6 +93,11 @@ def main() -> int:
             defaults.append(override)
     if args.next:
         defaults.append(PROJECT / "sdkconfig.defaults.sonoff_dongle_m.next")
+        wifi_power = args.wifi_power or "latency"
+        led_brightness = args.led_brightness or 100
+        override = build_dir / "sdkconfig.power"
+        override.write_text(power_defaults(wifi_power, led_brightness), encoding="ascii")
+        defaults.append(override)
     if args.fault_injection:
         defaults.append(FAULT_DEFAULTS)
     command.extend([
@@ -104,7 +122,7 @@ def main() -> int:
         validator_command.append("--fault-injection")
     subprocess.run(validator_command, check=True)
     if args.next:
-        dongle_m_next.verify(build_dir, PROJECT, args.radio)
+        dongle_m_next.verify(build_dir, PROJECT, args.radio, wifi_power, led_brightness)
     return 0
 
 
