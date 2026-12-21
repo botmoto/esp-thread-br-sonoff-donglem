@@ -332,13 +332,23 @@ static bool stored_wifi_credentials(char *ssid, char *password)
            esp_ot_wifi_config_get_password(password) == ESP_OK;
 }
 
+const char *dongle_m_network_wifi_power(void)
+{
+    wifi_mode_t mode;
+    wifi_ps_type_t ps;
+    if (esp_wifi_get_mode(&mode) != ESP_OK || mode != WIFI_MODE_STA) return "inactive";
+    if (esp_wifi_get_ps(&ps) != ESP_OK) return "unknown";
+    if (ps == WIFI_PS_NONE) return "latency";
+    return ps == WIFI_PS_MIN_MODEM ? "balanced" : "other";
+}
+
 static void wifi_configure_power_save(void)
 {
-#if CONFIG_ESP_BR_DONGLE_M_WIFI_LOW_LATENCY
-    // A sleeping station can wait for the next beacon before it receives traffic.
-    esp_err_t err = esp_wifi_set_ps(WIFI_PS_NONE);
+    // MIN_MODEM wakes for DTIMs. Keep this separate from SoftAP and the always-on Thread RCP.
+    wifi_ps_type_t requested = dongle_m_settings_wifi_low_latency() ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
+    esp_err_t err = esp_wifi_set_ps(requested);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "Could not disable Wi-Fi modem sleep: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "Could not select Wi-Fi power mode: %s", esp_err_to_name(err));
         return;
     }
 
@@ -346,12 +356,11 @@ static void wifi_configure_power_save(void)
     err = esp_wifi_get_ps(&mode);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Could not check Wi-Fi modem sleep: %s", esp_err_to_name(err));
-    } else if (mode != WIFI_PS_NONE) {
-        ESP_LOGW(TAG, "Wi-Fi modem sleep is still enabled");
+    } else if (mode != requested) {
+        ESP_LOGW(TAG, "Wi-Fi driver did not apply the requested power mode");
     } else {
-        ESP_LOGI(TAG, "Wi-Fi modem sleep disabled");
+        ESP_LOGI(TAG, "Wi-Fi modem sleep %s", mode == WIFI_PS_NONE ? "disabled" : "enabled (DTIM)");
     }
-#endif
 }
 
 static bool wifi_start_nonblocking(const char *ssid, const char *password)

@@ -2023,6 +2023,9 @@ static esp_err_t settings_reset_handler_impl(httpd_req_t *req)
     if (reset_all) {
         cJSON_AddNullToObject(device, "netmode");
         cJSON_AddNullToObject(device, "hostname");
+#if CONFIG_ESP_BR_BOARD_SONOFF_DONGLE_M
+        cJSON_AddNullToObject(device, "wifi_power");
+#endif
     } else {
         cJSON *item;
         cJSON_ArrayForEach(item, changes) {

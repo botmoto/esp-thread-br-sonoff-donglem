@@ -131,9 +131,9 @@ menu "ESP Thread Border Router Example"
                 depends on EXAMPLE_CONNECT_WIFI
                 default n
                 help
-                    Disable modem sleep when the Dongle-M connects to Wi-Fi.
-                    This can reduce receive delays at the cost of higher power
-                    use. Leave disabled to keep the Wi-Fi driver's default.
+                    Choose the station default when no device.wifi_power
+                    override is saved. Enable for lower latency, or disable
+                    to use minimum modem sleep between DTIM beacons.
             config ESP_BR_DONGLE_M_WIFI_FAIL_THRESHOLD
                 int "Dongle-M Wi-Fi failure threshold"
                 default 5
