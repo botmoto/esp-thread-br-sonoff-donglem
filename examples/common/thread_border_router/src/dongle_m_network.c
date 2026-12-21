@@ -21,6 +21,7 @@
 #include "esp_ot_wifi_cmd.h"
 #include "esp_spiffs.h"
 #include "esp_system.h"
+#include "esp_wifi.h"
 #include "example_common_private.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -331,12 +332,35 @@ static bool stored_wifi_credentials(char *ssid, char *password)
            esp_ot_wifi_config_get_password(password) == ESP_OK;
 }
 
+static void wifi_configure_power_save(void)
+{
+#if CONFIG_ESP_BR_DONGLE_M_WIFI_LOW_LATENCY
+    // A sleeping station can wait for the next beacon before it receives traffic.
+    esp_err_t err = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not disable Wi-Fi modem sleep: %s", esp_err_to_name(err));
+        return;
+    }
+
+    wifi_ps_type_t mode;
+    err = esp_wifi_get_ps(&mode);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not check Wi-Fi modem sleep: %s", esp_err_to_name(err));
+    } else if (mode != WIFI_PS_NONE) {
+        ESP_LOGW(TAG, "Wi-Fi modem sleep is still enabled");
+    } else {
+        ESP_LOGI(TAG, "Wi-Fi modem sleep disabled");
+    }
+#endif
+}
+
 static bool wifi_start_nonblocking(const char *ssid, const char *password)
 {
     wifi_config_t config = {0};
     strncpy((char *)config.sta.ssid, ssid, sizeof(config.sta.ssid) - 1);
     strncpy((char *)config.sta.password, password, sizeof(config.sta.password) - 1);
     example_wifi_start();
+    wifi_configure_power_save();
     dongle_m_settings_apply_dhcp_hostname(netif_for_ifkey("WIFI_STA_DEF"));
     return example_wifi_sta_do_connect(config, false) == ESP_OK;
 }

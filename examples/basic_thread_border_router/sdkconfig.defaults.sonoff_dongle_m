@@ -47,6 +47,8 @@ CONFIG_ESP_BR_SETTINGS=y
 # Dongle-M startup policy: Ethernet first, then saved Wi-Fi, then current
 # upstream SoftAP provisioning/recovery.
 CONFIG_EXAMPLE_CONNECT_WIFI=y
+# Set to n to keep the driver's default power saving on Wi-Fi.
+CONFIG_ESP_BR_DONGLE_M_WIFI_LOW_LATENCY=y
 CONFIG_EXAMPLE_CONNECT_ETHERNET=y
 CONFIG_EXAMPLE_USE_INTERNAL_ETHERNET=y
 CONFIG_EXAMPLE_ETH_PHY_IP101=y

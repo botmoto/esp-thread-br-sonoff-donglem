@@ -126,6 +126,14 @@ menu "ESP Thread Border Router Example"
                 int "Dongle-M Wi-Fi startup wait (ms)"
                 default 12000
                 range 1000 60000
+            config ESP_BR_DONGLE_M_WIFI_LOW_LATENCY
+                bool "Keep the Wi-Fi station awake for lower latency"
+                depends on EXAMPLE_CONNECT_WIFI
+                default n
+                help
+                    Disable modem sleep when the Dongle-M connects to Wi-Fi.
+                    This can reduce receive delays at the cost of higher power
+                    use. Leave disabled to keep the Wi-Fi driver's default.
             config ESP_BR_DONGLE_M_WIFI_FAIL_THRESHOLD
                 int "Dongle-M Wi-Fi failure threshold"
                 default 5

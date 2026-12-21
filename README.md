@@ -1,3 +1,7 @@
+> **botmoto Wi-Fi experiment** · This branch keeps the Dongle-M's Wi-Fi radio awake while connected.
+> Ethernet stays first in automatic mode. [Change the setting, test it or undo it](docs/wifi-latency.md).
+> The flasher and release links below install Scoobler's firmware without this change.
+
 <div align="center">
 
 # SONOFF Dongle-M · OpenThread Border Router
