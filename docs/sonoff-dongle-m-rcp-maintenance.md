@@ -22,7 +22,7 @@ To build a particular release, check out its tag and update the submodules to ma
 
 The build needs the exact SONOFF EFR32MG24 OpenThread RCP GBL used by this project. The standalone file is not included in the Git repository. SONOFF has kindly granted permission for its inclusion in our distributed ESP32 firmware images.
 
-SONOFF provides radio firmware through its [Dongle Flasher](https://dongle.sonoff.tech/sonoff-dongle-flasher/). Obtain the matching GBL from SONOFF and check it against the following details. If you cannot obtain the exact file, contact SONOFF or open a GitHub issue before attempting a source build; there is no verified direct download link for this particular binary in this guide.
+SONOFF lists the [matching Dongle-M radio file](https://dongle.sonoff.tech/dongle-flasher/dongle-hardware/donglem_mg24_openthread_stable_1.0.0_115200_2.4.4.gbl) in its [Dongle Flasher catalog](https://dongle.sonoff.tech/dongle-flasher/dongle-hardware/FIRMWARE_LIST.json). The catalog labels it stable 1.0.0, SDK 2.4.4 at 115200 baud. Verify the size and hash below each time. If they differ, stop and obtain the matching file from SONOFF.
 
 | Property | Required value |
 | --- | --- |

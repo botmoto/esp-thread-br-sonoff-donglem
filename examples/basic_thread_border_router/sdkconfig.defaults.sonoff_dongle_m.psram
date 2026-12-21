@@ -1,0 +1,18 @@
+# Optional Dongle-M profile for the ESP32-D0WDR2-V3 with in-package PSRAM.
+# Target revision 3 to avoid the cache workaround for older ESP32 chips.
+CONFIG_ESP32_REV_MIN_3=y
+
+# Use the capability allocator so ordinary malloc still uses internal RAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_40M=y
+CONFIG_SPIRAM_BOOT_HW_INIT=y
+CONFIG_SPIRAM_BOOT_INIT=y
+CONFIG_SPIRAM_MEMTEST=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+
+# Move OpenThread allocations and the message pool together. Pin the original
+# count because ESP-IDF v5.5.6 otherwise changes the PSRAM default to 1024.
+CONFIG_OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM=y
+CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT=y
+CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS=65

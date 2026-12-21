@@ -12,6 +12,7 @@
 #include "esp_br_web_base.h"
 #include "esp_check.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_ip_addr.h"
@@ -1020,9 +1021,14 @@ static void diagnosticTlv_result_handler(otError aError, otMessage *aMessage, co
             return;
         }
 
-        if (esp_get_free_heap_size() < DIAG_MIN_FREE_HEAP) {
-            ESP_LOGW(API_TAG, "Diagnostic callback: low heap (%lu), dropping result",
-                     (unsigned long)esp_get_free_heap_size());
+#if CONFIG_ESP_BR_BOARD_SONOFF_DONGLE_M && CONFIG_SPIRAM
+        // The topology collector still uses internal RAM. PSRAM can hide a shortage.
+        size_t free_heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
+        size_t free_heap = esp_get_free_heap_size();
+#endif
+        if (free_heap < DIAG_MIN_FREE_HEAP) {
+            ESP_LOGW(API_TAG, "Diagnostic callback: low heap (%lu), dropping result", (unsigned long)free_heap);
             return;
         }
         if (xSemaphoreTake(s_diagnostic_semaphore, pdMS_TO_TICKS(1000)) == pdTRUE) {

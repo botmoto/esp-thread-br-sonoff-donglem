@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "examples" / "basic_thread_border_router"
 DEFAULTS = PROJECT / "sdkconfig.defaults.sonoff_dongle_m"
+PSRAM_DEFAULTS = PROJECT / "sdkconfig.defaults.sonoff_dongle_m.psram"
 FAULT_DEFAULTS = PROJECT / "sdkconfig.defaults.sonoff_dongle_m.fault_injection"
 VALIDATOR = ROOT / "tools" / "release" / "validate_dongle_m_sdkconfig.py"
 
@@ -21,6 +22,8 @@ def main() -> int:
     parser.add_argument("--build-dir", required=True, type=Path,
                         help="new candidate build directory (must not contain an effective sdkconfig)")
     parser.add_argument("--project-ver", help="optional official PROJECT_VER override")
+    parser.add_argument("--psram", action="store_true",
+                        help="use onboard PSRAM on the ESP32-D0WDR2-V3 Dongle-M")
     parser.add_argument("--fault-injection", action="store_true",
                         help="private validation build; enables test-only RCP fault injection")
     args = parser.parse_args()
@@ -43,11 +46,15 @@ def main() -> int:
             parser.error("idf.py is not on PATH and IDF_PATH is not set")
         command = [sys.executable, str(Path(idf_path) / "tools" / "idf.py")]
 
-    defaults = f"{DEFAULTS};{FAULT_DEFAULTS}" if args.fault_injection else str(DEFAULTS)
+    defaults = [DEFAULTS]
+    if args.psram:
+        defaults.append(PSRAM_DEFAULTS)
+    if args.fault_injection:
+        defaults.append(FAULT_DEFAULTS)
     command.extend([
         "-B", str(build_dir),
         "-D", f"SDKCONFIG={effective_sdkconfig}",
-        "-D", f"SDKCONFIG_DEFAULTS={defaults}",
+        "-D", "SDKCONFIG_DEFAULTS=" + ";".join(map(str, defaults)),
         "-D", "IDF_TARGET=esp32",
     ])
     if args.project_ver:
@@ -55,6 +62,8 @@ def main() -> int:
     command.append("build")
     subprocess.run(command, cwd=PROJECT, check=True, env=os.environ.copy())
     validator_command = [sys.executable, str(VALIDATOR), str(effective_sdkconfig)]
+    if args.psram:
+        validator_command.append("--psram")
     if args.fault_injection:
         validator_command.append("--fault-injection")
     subprocess.run(validator_command, check=True)

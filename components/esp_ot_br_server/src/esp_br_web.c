@@ -1404,6 +1404,20 @@ static void ot_web_json_free(void *ptr)
 {
     heap_caps_free(ptr);
 }
+
+static void ot_web_init_json_allocator(void)
+{
+#if CONFIG_ESP_BR_BOARD_SONOFF_DONGLE_M
+    // With SPIRAM_IGNORE_NOTFOUND the board can boot without an external heap.
+    // Leave cJSON's normal allocator in place in that case.
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == 0) {
+        ESP_LOGW(WEB_TAG, "No PSRAM available for JSON. Using internal RAM");
+        return;
+    }
+#endif
+    cJSON_Hooks hooks = {.malloc_fn = ot_web_json_malloc, .free_fn = ot_web_json_free};
+    cJSON_InitHooks(&hooks);
+}
 #endif
 
 /*-----------------------------------------------------
@@ -1422,10 +1436,7 @@ static httpd_handle_t *start_esp_br_http_server(const char *base_path)
     ESP_RETURN_ON_FALSE(base_path, NULL, WEB_TAG, "Invalid http server path");
 
 #if CONFIG_SPIRAM
-    cJSON_Hooks hooks;
-    hooks.malloc_fn = ot_web_json_malloc;
-    hooks.free_fn = ot_web_json_free;
-    cJSON_InitHooks(&hooks);
+    ot_web_init_json_allocator();
 #endif
 
     strlcpy(s_server.data.base_path, base_path, ESP_VFS_PATH_MAX + 1);

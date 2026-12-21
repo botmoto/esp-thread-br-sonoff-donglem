@@ -6,6 +6,8 @@
 
 # SONOFF Dongle-M · OpenThread Border Router
 
+**[botmoto · Build with onboard PSRAM](docs/dongle-m-memory.md)** · Optional source build for the ESP32-D0WDR2-V3
+
 **Turn your Dongle-M into a standalone Thread Border Router.**
 
 Ethernet or Wi-Fi · Matter over Thread · USB management · Local backup and recovery

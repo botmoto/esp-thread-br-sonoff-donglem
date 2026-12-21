@@ -40,6 +40,20 @@ REQUIRED_VALUES = {
     "CONFIG_ESP_BR_DONGLE_M_RCP_RECOVERY": "y",
 }
 
+PSRAM_VALUES = {
+    "CONFIG_ESP32_REV_MIN_3": "y",
+    "CONFIG_SPIRAM": "y",
+    "CONFIG_SPIRAM_SPEED_40M": "y",
+    "CONFIG_SPIRAM_BOOT_HW_INIT": "y",
+    "CONFIG_SPIRAM_BOOT_INIT": "y",
+    "CONFIG_SPIRAM_MEMTEST": "y",
+    "CONFIG_SPIRAM_IGNORE_NOTFOUND": "y",
+    "CONFIG_SPIRAM_USE_CAPS_ALLOC": "y",
+    "CONFIG_OPENTHREAD_PLATFORM_MALLOC_CAP_SPIRAM": "y",
+    "CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT": "y",
+    "CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS": "65",
+}
+
 REQUIRED_DISABLED = {
     "CONFIG_OPENTHREAD_RX_ON_WHEN_IDLE",
     "CONFIG_OPENTHREAD_BR_START_WEB",
@@ -61,12 +75,15 @@ def parse_sdkconfig(path: Path) -> dict[str, str]:
     return values
 
 
-def validate_sdkconfig(path: Path, fault_injection: bool = False) -> list[str]:
+def validate_sdkconfig(path: Path, fault_injection: bool = False, psram: bool = False) -> list[str]:
     if not path.is_file():
         return [f"missing effective SDK configuration: {path}"]
     values = parse_sdkconfig(path)
     failures = []
-    for key, expected in REQUIRED_VALUES.items():
+    if not psram and values.get("CONFIG_SPIRAM") == "y":
+        failures.append("CONFIG_SPIRAM: the standard build must not enable PSRAM without --psram")
+    required = REQUIRED_VALUES | PSRAM_VALUES if psram else REQUIRED_VALUES
+    for key, expected in required.items():
         actual = values.get(key, "<missing>")
         if actual != expected:
             failures.append(f"{key}: expected {expected}, got {actual}")
@@ -83,10 +100,11 @@ def validate_sdkconfig(path: Path, fault_injection: bool = False) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdkconfig", type=Path, help="effective generated SDK configuration")
+    parser.add_argument("--psram", action="store_true", help="require the Dongle-M PSRAM profile")
     parser.add_argument("--fault-injection", action="store_true",
                         help="validate the private test-only fault-injection symbol")
     args = parser.parse_args()
-    failures = validate_sdkconfig(args.sdkconfig, args.fault_injection)
+    failures = validate_sdkconfig(args.sdkconfig, args.fault_injection, args.psram)
     if failures:
         for failure in failures:
             print(f"error: {failure}")

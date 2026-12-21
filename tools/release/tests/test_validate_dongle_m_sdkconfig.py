@@ -29,6 +29,21 @@ class DongleMSdkconfigValidationTests(unittest.TestCase):
         self.write_valid_config()
         self.assertEqual(VALIDATOR.validate_sdkconfig(self.path), [])
 
+    def test_psram_profile_requires_the_requested_allocator_and_pool(self):
+        self.write_valid_config()
+        self.assertTrue(VALIDATOR.validate_sdkconfig(self.path, psram=True))
+        overlay = ROOT / "examples/basic_thread_border_router/sdkconfig.defaults.sonoff_dongle_m.psram"
+        configured = self.path.read_text() + overlay.read_text()
+        self.path.write_text(configured)
+        self.assertEqual(VALIDATOR.validate_sdkconfig(self.path, psram=True), [])
+        self.assertIn("without --psram", VALIDATOR.validate_sdkconfig(self.path)[0])
+        for key, expected in VALIDATOR.PSRAM_VALUES.items():
+            with self.subTest(key=key):
+                wrong = "n" if expected == "y" else "1024"
+                self.path.write_text(configured.replace(f"{key}={expected}", f"{key}={wrong}"))
+                failures = VALIDATOR.validate_sdkconfig(self.path, psram=True)
+                self.assertIn(f"{key}: expected {expected}, got {wrong}", failures)
+
     def test_rejects_disabled_trel(self):
         self.write_valid_config()
         contents = self.path.read_text(encoding="utf-8")

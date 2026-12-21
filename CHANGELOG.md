@@ -9,6 +9,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Optional [Dongle-M PSRAM build](docs/dongle-m-memory.md) for networks with many Thread devices. It keeps the original 65 message buffers.
 - The botmoto Dongle-M build disables Wi-Fi modem sleep to test lower latency. [How to switch it off or revert the change](docs/wifi-latency.md).
 
 ## [3.0.0]
