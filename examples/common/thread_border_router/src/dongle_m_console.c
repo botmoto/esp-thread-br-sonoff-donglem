@@ -219,7 +219,10 @@ static void console_task(void *arg)
             received = 1;
             if (s_replay_offset == s_replay_length) s_replay_offset = s_replay_length = 0;
         } else {
-            received = uart_read_bytes(CONSOLE_UART, &byte, 1, pdMS_TO_TICKS(CONSOLE_READ_MS));
+            /* Only command completion and reservation expiry need attention
+             * without incoming bytes. UART input wakes either kind of read. */
+            TickType_t wait = (prompt_needed || s_reservation.active) ? pdMS_TO_TICKS(CONSOLE_READ_MS) : portMAX_DELAY;
+            received = uart_read_bytes(CONSOLE_UART, &byte, 1, wait);
         }
         if (received <= 0) {
             expire_reservation();
