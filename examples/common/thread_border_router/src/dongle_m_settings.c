@@ -274,12 +274,10 @@ static esp_err_t describe_device_settings(cJSON *array)
 static esp_err_t update_device_settings(const cJSON *changes, cJSON *results, cJSON *errors, bool apply)
 {
     if (!cJSON_IsObject(changes)) return ESP_ERR_INVALID_ARG;
-    dongle_m_netmode_t old_mode = stored_netmode();
-    dongle_m_netmode_t new_mode = old_mode;
+    dongle_m_netmode_t old_mode = default_netmode(), new_mode = default_netmode();
     char old_hostname[HOSTNAME_MAX_LEN + 1] = {0};
-    bool old_custom = stored_hostname(old_hostname, sizeof(old_hostname));
+    bool old_custom = false, old_mode_configured = false;
     char new_hostname[HOSTNAME_MAX_LEN + 1] = {0};
-    if (old_custom) snprintf(new_hostname, sizeof(new_hostname), "%s", old_hostname);
     bool mode_changed = false, hostname_changed = false, valid = true;
     const cJSON *power = NULL;
     const cJSON *item;
@@ -310,23 +308,30 @@ static esp_err_t update_device_settings(const cJSON *changes, cJSON *results, cJ
         }
     }
     if (!valid) return ESP_ERR_INVALID_ARG;
-    if (!apply) return ESP_OK;
     const char *old_power = NULL;
-    if (power && read_wifi_power(&old_power) != ESP_OK) {
-        cJSON_AddStringToObject(errors, "device.wifi_power", "could not read previous value");
+    if ((power && read_wifi_power(&old_power) != ESP_OK) ||
+        (mode_changed && stored_netmode_read(&old_mode, &old_mode_configured) != ESP_OK) ||
+        (hostname_changed && stored_hostname_read(old_hostname, sizeof(old_hostname), &old_custom) != ESP_OK)) {
+        cJSON_AddStringToObject(errors, "device", "could not read previous settings");
         return ESP_ERR_INVALID_STATE;
     }
+    if (!apply) return ESP_OK;
     esp_err_t err = ESP_OK;
-    if (mode_changed) err = store_netmode(new_mode);
+    if (mode_changed) {
+        err = cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(changes, "netmode")) ?
+              reset_netmode() : store_netmode(new_mode);
+    }
     if (err == ESP_OK && hostname_changed) err = store_hostname(new_hostname[0] ? new_hostname : NULL);
+    bool rollback_ok = true;
     if (err == ESP_OK && power) {
         err = store_wifi_power(cJSON_GetStringValue(power));
-        if (err != ESP_OK) store_wifi_power(old_power);
+        if (err != ESP_OK) rollback_ok = store_wifi_power(old_power) == ESP_OK;
     }
     if (err != ESP_OK) {
-        if (mode_changed) store_netmode(old_mode);
-        if (hostname_changed) store_hostname(old_custom ? old_hostname : NULL);
-        cJSON_AddStringToObject(errors, "device", "persistence failed; rollback attempted");
+        if (mode_changed && (old_mode_configured ? store_netmode(old_mode) : reset_netmode()) != ESP_OK)
+            rollback_ok = false;
+        if (hostname_changed && store_hostname(old_custom ? old_hostname : NULL) != ESP_OK) rollback_ok = false;
+        cJSON_AddStringToObject(errors, "device", rollback_ok ? "persistence failed, rolled back" : "rollback failed");
         return err;
     }
     if (hostname_changed) {
