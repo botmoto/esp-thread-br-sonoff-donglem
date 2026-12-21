@@ -1,6 +1,7 @@
-> **botmoto Wi-Fi experiment** · This branch keeps the Dongle-M's Wi-Fi radio awake while connected.
-> Ethernet stays first in automatic mode. [Change the setting, test it or undo it](docs/wifi-latency.md).
-> The flasher and release links below install Scoobler's firmware without this change.
+> **botmoto · Dongle-M development branch**
+> [Build the pinned OpenThread host, choose an MG24 target and roll back](docs/dongle-m-next.md).
+> The optional 3.1.2 radio is a third-party prerelease. The public flasher below installs Scoobler's release.
+> Ethernet stays first in automatic mode. [Wi-Fi latency setting](docs/wifi-latency.md) · [PSRAM and memory](docs/dongle-m-memory.md)
 
 <div align="center">
 

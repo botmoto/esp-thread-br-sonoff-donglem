@@ -11,6 +11,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- [Dongle-M development builds](docs/dongle-m-next.md) pin the ESP32 host stack and support separate, explicitly requested private MG24 targets. The Radio page shows the running host, OpenThread API, ESP-IDF and RCP versions.
 - The botmoto Dongle-M build disables Wi-Fi modem sleep to test lower latency. [How to switch it off or revert the change](docs/wifi-latency.md).
 
 ## [3.0.0]
