@@ -67,6 +67,10 @@ class WebFlasherAssemblyTests(unittest.TestCase):
             '"../shared/dongle-usb-backup.mjs"', '"../shared/missing-backup.mjs"'), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "missing-backup.mjs"):
             ASSEMBLE.validate_module_graph(self.output)
+        alias = self.root / "alias"
+        alias.symlink_to(self.output, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "missing-backup.mjs"):
+            ASSEMBLE.validate_module_graph(alias)
 
     def test_rejects_bad_checksum_and_mismatched_full_upgrade_application(self):
         checksum = self.release / f"sonoff-dongle-m-otbr-{self.version}-upgrade.bin.sha256"
