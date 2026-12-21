@@ -74,3 +74,44 @@ show the configured pool size. Check this assumption when updating ESP-IDF.
 
 Omit `--thread-buffers 128` to keep PSRAM with the original pool size.
 Omit both options for the standard memory policy.
+
+## Change history and rollback
+
+The `botmoto/optimizations` branch builds on the Wi-Fi change. Keep `main`
+available for upstream updates. The firmware changes are listed in commit order.
+
+| Commit | Change |
+| --- | --- |
+| [2766b8d](https://github.com/botmoto/esp-thread-br-sonoff-donglem/commit/2766b8da10917e4f73d3e918dd58f04a3e0b18c4) | Add the optional PSRAM profile and protect the topology collector's internal RAM threshold. |
+| [19a8083](https://github.com/botmoto/esp-thread-br-sonoff-donglem/commit/19a808332b28bc63ee4e06c65015c12f97548d0e) | Add memory-only readings and skip overlapping Radio polls. |
+| [882cd9b](https://github.com/botmoto/esp-thread-br-sonoff-donglem/commit/882cd9b0adc2114e7e6b24e1c57b9ece6f769d63) | Check snapshot allocations and stream the full status response in chunks. |
+| [9d9774e](https://github.com/botmoto/esp-thread-br-sonoff-donglem/commit/9d9774e10237a5b404ebf1a693e254784e6e3b5d) | Offer an optional 128-buffer comparison with the original 65 as default. |
+
+To move the memory changes without the Wi-Fi change, export a single patch
+from the fork. Run these commands from a clean checkout. Replace `main` with
+the base you want to test if it has a different name.
+
+```sh
+git diff --binary ce3f19b origin/botmoto/optimizations > ../dongle-memory.patch
+git switch -c test-memory main
+git apply --check ../dongle-memory.patch
+git apply --index ../dongle-memory.patch
+```
+
+If the check fails after a rewrite, review the affected files before
+continuing. Check the ESP-IDF allocator defaults, radio pins, message pool
+fallback and status schema against the new version.
+
+To remove this series from the original feature branch, revert the range
+from the most recent memory commit back through the PSRAM change. Include
+the documentation commit. Use the range below at this revision only, before
+adding unrelated work. It leaves the earlier Wi-Fi change in place.
+
+```sh
+git log --oneline ce3f19b..HEAD
+git revert --no-commit ce3f19b..HEAD
+git diff --cached --exit-code ce3f19b
+git commit -m "Remove the Dongle-M memory changes"
+```
+
+A source revert takes effect on a device only after a new build and installation.

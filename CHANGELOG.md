@@ -1,5 +1,7 @@
 # Changelog
 
+**botmoto development** · [Memory changes and rollback](docs/dongle-m-memory.md#change-history-and-rollback)
+
 All notable changes to this project are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -7,16 +9,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-The PSRAM build also offers a separate [128-buffer experiment](docs/dongle-m-memory.md#optional-second-test-with-128-message-buffers). The default stays at 65.
-
-### Changed
-
-- Full Radio status responses reuse one output buffer and stop cleanly when a snapshot cannot be completed.
-- The Radio page can [refresh memory separately](docs/br-settings.md#status) and skips overlapping or hidden-tab status polls.
-
 ### Added
 
-- Optional [Dongle-M PSRAM build](docs/dongle-m-memory.md) for networks with many Thread devices. It keeps the original 65 message buffers.
 - The botmoto Dongle-M build disables Wi-Fi modem sleep to test lower latency. [How to switch it off or revert the change](docs/wifi-latency.md).
 
 ## [3.0.0]
