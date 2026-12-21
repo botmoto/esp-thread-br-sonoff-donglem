@@ -1,0 +1,20 @@
+{
+  "nerivec-312": {
+    "origin": "https://github.com/Nerivec/silabs-firmware-builder/releases/tag/v2026.6.2-pre2",
+    "filename": "sonoff_dongle-m_openthread_rcp_2026.6.2_3.1.2_460800_no_flow.gbl",
+    "spinel": "SL-OPENTHREAD/3.1.2.0_GitHub-fb274efe6",
+    "size": 125844,
+    "sha256": "90a25c2118c0be2bd52cff40bf9d1840c31428149f23169547bb998b149756eb",
+    "runtime_baud": 460800,
+    "bootloader_baud": 115200
+  },
+  "sonoff-245": {
+    "origin": "Original SONOFF Dongle-M 2.4.5 radio update, local recovery copy only",
+    "filename": "sonoff_dongle-m_openthread_2.4.5_460800.gbl",
+    "spinel": "SL-OPENTHREAD/2.4.5.0_GitHub-797150858",
+    "size": 121460,
+    "sha256": "c6450892e9cea709c10f608394881220de11a5081a7306380d762050bec79a4f",
+    "runtime_baud": 460800,
+    "bootloader_baud": 115200
+  }
+}

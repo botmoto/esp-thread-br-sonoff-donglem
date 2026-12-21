@@ -53,6 +53,9 @@ esp_err_t dongle_m_rcp_startup_run(dongle_m_rcp_observation_t *observation)
         .expected_version = bundle->spinel_version,
         .expected_baud = bundle->runtime_baud,
         .install = install_embedded_rcp,
+#ifdef DONGLE_M_PRIVATE_RADIO
+        .explicit_install_only = true,
+#endif
     };
 #if CONFIG_ESP_BR_DONGLE_M_RCP_FAULT_INJECTION
     dongle_m_rcp_fault_injection_wrap(&manager);

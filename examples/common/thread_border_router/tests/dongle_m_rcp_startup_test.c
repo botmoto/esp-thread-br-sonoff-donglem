@@ -121,15 +121,20 @@ static void test_startup_retains_compatible_245_460800(void)
     assert(s_probe_calls == 1 && s_install_calls == 0 && s_save_calls == 0);
 }
 
-static void test_startup_recovers_when_no_compatible_rcp(void)
+static void test_startup_respects_recovery_policy(void)
 {
     reset_fake();
     s_probe_error = ESP_ERR_NOT_FOUND;
     dongle_m_rcp_observation_t observation;
+#ifdef DONGLE_M_PRIVATE_RADIO
+    assert(dongle_m_rcp_startup_run(&observation) == ESP_ERR_NOT_FOUND);
+    assert(!observation.operational && s_probe_calls == 1 && !s_install_calls && !s_save_calls);
+#else
     assert(dongle_m_rcp_startup_run(&observation) == ESP_OK);
     assert(observation.operational && observation.baud == 115200);
     assert(s_probe_calls == 2 && s_install_calls == 1);
     assert(s_record.attempts == 1 && s_record.phase == DONGLE_M_RCP_TRANSACTION_COMPLETE);
+#endif
 }
 
 /* The old app_main initializer omitted these required fields.  The manager
@@ -154,6 +159,6 @@ int main(void)
     test_missing_target_configuration_fails_before_probe();
     test_startup_retains_compatible_244_115200();
     test_startup_retains_compatible_245_460800();
-    test_startup_recovers_when_no_compatible_rcp();
+    test_startup_respects_recovery_policy();
     return 0;
 }

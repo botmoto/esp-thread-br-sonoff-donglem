@@ -24,6 +24,8 @@ def main() -> int:
     parser.add_argument("--project-ver", help="optional official PROJECT_VER override")
     parser.add_argument("--next", action="store_true",
                         help="use the isolated pinned Dongle-M development stack")
+    parser.add_argument("--radio", default="bundled",
+                        help="private --next target from dongle_m_radios.json, default: bundled")
     parser.add_argument("--psram", action="store_true",
                         help="use onboard PSRAM on the ESP32-D0WDR2-V3 Dongle-M")
     parser.add_argument("--thread-buffers", type=int, choices=(65, 128), default=65,
@@ -34,6 +36,11 @@ def main() -> int:
     if args.thread_buffers != 65 and not args.psram:
         parser.error("the larger Thread buffer pool requires --psram")
 
+    if args.radio != "bundled":
+        from dongle_m_radio import RADIOS, read_radio
+        if not args.next or args.radio not in RADIOS:
+            parser.error("private radio requires --next and one of: " + ", ".join(RADIOS))
+        read_radio(args.radio)
     build_dir = args.build_dir.resolve()
     if args.next:
         import dongle_m_next
@@ -81,6 +88,8 @@ def main() -> int:
         "-D", "SDKCONFIG_DEFAULTS=" + ";".join(map(str, defaults)),
         "-D", "IDF_TARGET=esp32",
     ])
+    if args.radio != "bundled":
+        command.extend(["-D", "DONGLE_M_PRIVATE_RADIO=" + args.radio])
     if args.project_ver:
         command.extend(["-D", f"PROJECT_VER={args.project_ver}"])
     command.append("build")
@@ -92,7 +101,7 @@ def main() -> int:
         validator_command.append("--fault-injection")
     subprocess.run(validator_command, check=True)
     if args.next:
-        dongle_m_next.verify(build_dir, PROJECT)
+        dongle_m_next.verify(build_dir, PROJECT, args.radio)
     return 0
 
 

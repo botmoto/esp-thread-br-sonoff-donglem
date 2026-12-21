@@ -11,11 +11,15 @@
 
 #include "mbedtls/sha256.h"
 
+#ifdef DONGLE_M_PRIVATE_RADIO
+#include "dongle_m_private_radio.h"
+#else
 #define DONGLE_M_RCP_EXPECTED_SIZE 120264U
 #define DONGLE_M_RCP_EXPECTED_SHA256 "d134ae0b0d3082598cb89434212ec40043c37ab338e8ac5fefa48cfe672a2a5f"
 #define DONGLE_M_RCP_EXPECTED_SPINEL_VERSION "SL-OPENTHREAD/2.4.4.0_GitHub-7074a43e4"
 #define DONGLE_M_RCP_RUNTIME_BAUD 115200U
 #define DONGLE_M_RCP_BOOTLOADER_BAUD 115200U
+#endif
 #define DONGLE_M_RCP_GBL_HEADER 0x03a617ebU
 
 extern const uint8_t dongle_m_rcp_gbl_start[] asm("_binary_dongle_m_rcp_gbl_start");

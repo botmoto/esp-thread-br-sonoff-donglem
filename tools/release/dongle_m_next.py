@@ -75,7 +75,7 @@ def check_image(data):
         raise ValueError("application does not identify the selected IDF and OpenThread commits")
 
 
-def verify(build_dir, project):
+def verify(build_dir, project, radio="bundled"):
     check_components(project / "dependencies.lock")
     config_path = build_dir / "config/sdkconfig.json"
     check_production(config_path)
@@ -85,7 +85,12 @@ def verify(build_dir, project):
             raise ValueError(f"expected CONFIG_{symbol}={expected}")
     image = (build_dir / "esp_ot_br.bin").read_bytes()
     check_image(image)
-    record = {**PINS, "app_sha256": hashlib.sha256(image).hexdigest(),
+    if radio != "bundled":
+        from dongle_m_radio import read_radio
+        profile, _, gbl = read_radio(radio)
+        if image.count(gbl) != 1 or profile["sha256"].encode() not in image:
+            raise ValueError("compiled application does not contain the chosen private radio")
+    record = {**PINS, "radio": radio, "app_sha256": hashlib.sha256(image).hexdigest(),
               "board": "sonoff-dongle-m", "psram": settings.get("SPIRAM", False),
               "thread_buffers": settings["OPENTHREAD_NUM_MESSAGE_BUFFERS"]}
     (build_dir / "dongle-m-build.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
